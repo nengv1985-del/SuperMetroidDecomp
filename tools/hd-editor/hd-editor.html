@@ -109,6 +109,10 @@
         </div>
         <div id="room-wrap"><canvas id="room" width="0" height="0"></canvas></div>
       </div>
+      <div id="lineup-view" class="hidden">
+        <div class="crumbs"><b id="lineup-name"></b><span class="meta">Drag your picture to move it · mouse wheel to size it · arrow keys to nudge (Shift: 10 pixels)</span></div>
+        <div style="padding:12px"><canvas id="stage" style="display:block;cursor:move;touch-action:none"></canvas></div>
+      </div>
       <div id="sprites-view" class="hidden">
         <div class="crumbs" id="sprite-crumbs"></div>
         <div class="grid" id="sprite-grid"></div>
@@ -119,6 +123,7 @@
 </div>
 <input type="file" id="file-in" accept="image/png,image/*" class="hidden">
 <input type="file" id="chop-in" accept="image/png,image/*" class="hidden">
+<input type="file" id="lineup-in" accept="image/png,image/*" class="hidden">
 <script>
 "use strict";
 // ---------------------------------------------------------------------------------------------------------------
@@ -353,6 +358,7 @@ function topFolders() {
 const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 function showTab(tab) {
+  if (L) { L = null; $("lineup-view").classList.add("hidden"); }
   S.tab = tab;
   for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("active", b.dataset.tab === tab);
   $("rooms-view").classList.toggle("hidden", tab !== "rooms");
@@ -607,6 +613,7 @@ function showMessage(kind, text) { message = { kind, text }; const m = $("msg");
 const turnText = t => !t ? "as stored" : [t & SWAP && "turned a quarter", t & FLIP_Y && "flipped top to bottom", t & FLIP_X && "flipped left to right"].filter(Boolean).join(", ");
 
 async function select(name, where) {
+  if (L && L.name !== name) closeLineup(false);
   S.selected = name; message = null;
   for (const el of document.querySelectorAll(".cell")) el.classList.toggle("active", el.dataset.name === name);
   const entry = S.names.get(name), d = $("detail");
@@ -624,7 +631,8 @@ async function select(name, where) {
     </div>
     <div class="actions">
       <button id="dl" ${hd ? "" : "disabled"}>Download HD picture to paint (${want})</button>
-      <button id="rep" class="primary" ${one && S.scale > 1 ? "" : "disabled"}>Replace with my picture…</button>
+      <button id="lu" class="primary" ${one && S.scale > 1 ? "" : "disabled"} title="Lay your picture over this one, move and size it until it lines up, and save it cut to the exact size">Line up my picture over it…</button>
+      <button id="rep" ${one && S.scale > 1 ? "" : "disabled"} title="Use a picture already exactly ${want}">Replace with my picture (already the right size)…</button>
       <button id="rev" ${state === "your edit" ? "" : "disabled"}>Undo: back to the original</button>
     </div>
     <div class="drop" id="drop">or drop a PNG here</div>
@@ -635,6 +643,7 @@ async function select(name, where) {
   $("dl").onclick = async () => { const a = document.createElement("a"); a.href = URL.createObjectURL(await pngBlob(hd)); a.download = name.replaceAll("/", "__"); a.click(); };
   $("rep").onclick = () => { $("file-in").value = ""; $("file-in").click(); };
   $("rev").onclick = () => revert(name);
+  $("lu").onclick = () => { $("lineup-in").value = ""; $("lineup-in").click(); };
   const drop = $("drop");
   drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
   drop.ondragleave = () => drop.classList.remove("over");
@@ -643,6 +652,203 @@ async function select(name, where) {
   if (S.tab === "rooms") compose();
 }
 $("file-in").addEventListener("change", e => { const f = e.target.files[0]; if (f && S.selected) replace(S.selected, f); });
+$("lineup-in").addEventListener("change", e => { const f = e.target.files[0]; if (f && S.selected) startLineup(S.selected, f); });
+
+// --- lining a picture up over one picture ----------------------------------------------------------------------------
+// The frame is the picture at its HD size (FW × FH); your picture lies over it at (ox, oy), s times its own size, in the
+// frame's pixels. Saving cuts out what lies on the frame.
+let L = null;
+async function startLineup(name, file) {
+  const entry = S.names.get(name), one = await picture(name, false);
+  if (!entry || !one) return showMessage("bad", "The original picture is missing.");
+  let src;
+  try { src = await readCanvas(file); } catch { return showMessage("bad", "That file is not a picture the browser can read."); }
+  const now = (await picture(name, true)) || enlarge(one, S.scale, false);
+  const FW = one.width * S.scale, FH = one.height * S.scale;
+  L = { name, entry, one, now, FW, FH, src, file: file.name, flip: false, clear: false, tolerance: 40, keepShape: false,
+        showOriginal: true, opacity: 0.6, ox: 0, oy: 0, s: 1 };
+  prepare(); fit();
+  for (const id of ["rooms-view", "sprites-view"]) $(id).classList.add("hidden");
+  $("lineup-view").classList.remove("hidden");
+  $("lineup-name").textContent = `Lining up ${file.name} over ${name}`;
+  lineupPanel();
+  drawStage();
+}
+/** Your picture as it is laid on: turned left to right if asked, its background made see-through if asked. */
+function prepare() {
+  let c = L.flip ? step(L.src, "x") : L.src;
+  if (L.clear) {
+    const out = canvasOf(c.width, c.height), g = out.getContext("2d");
+    g.drawImage(c, 0, 0);
+    const img = g.getImageData(0, 0, c.width, c.height), d = img.data, w = c.width, h = c.height;
+    // The background is the colour its corners share; every pixel near it, joined to the edge, is cleared.
+    const corners = [0, w - 1, (h - 1) * w, h * w - 1].map(i => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]);
+    const bg = corners.map((_, i) => corners.map(c => c[i])).map(v => v.sort((a, b) => a - b)[1] / 2 + v.sort((a, b) => a - b)[2] / 2);
+    const near = i => Math.max(Math.abs(d[i * 4] - bg[0]), Math.abs(d[i * 4 + 1] - bg[1]), Math.abs(d[i * 4 + 2] - bg[2])) <= L.tolerance;
+    const seen = new Uint8Array(w * h), todo = [];
+    for (let x = 0; x < w; x++) todo.push(x, (h - 1) * w + x);
+    for (let y = 0; y < h; y++) todo.push(y * w, y * w + w - 1);
+    while (todo.length) {
+      const i = todo.pop();
+      if (seen[i] || !near(i)) continue;
+      seen[i] = 1; d[i * 4 + 3] = 0;
+      const x = i % w, y = (i - x) / w;
+      if (x > 0) todo.push(i - 1); if (x < w - 1) todo.push(i + 1); if (y > 0) todo.push(i - w); if (y < h - 1) todo.push(i + w);
+    }
+    g.putImageData(img, 0, 0);
+    c = out;
+  }
+  L.img = c;
+}
+/** Your picture as large as fits in the frame, in its middle. */
+function fit() {
+  L.s = Math.min(L.FW / L.img.width, L.FH / L.img.height);
+  L.ox = (L.FW - L.img.width * L.s) / 2; L.oy = (L.FH - L.img.height * L.s) / 2;
+}
+/** What saving would write: your picture cut to the frame, in the name's orientation. */
+function lineupResult() {
+  const c = canvasOf(L.FW, L.FH), g = c.getContext("2d");
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.drawImage(L.img, L.ox, L.oy, L.img.width * L.s, L.img.height * L.s);
+  // The original's outline: its own see-through pixels, enlarged, whatever was saved over it since.
+  if (L.keepShape) { g.globalCompositeOperation = "destination-in"; g.imageSmoothingEnabled = false; g.drawImage(L.one, 0, 0, L.FW, L.FH); }
+  return c;
+}
+function stageLayout() {
+  // The frame with half its size around it each way, as large as fits in the middle of the page.
+  const box = $("center").getBoundingClientRect();
+  const v = Math.max(0.05, Math.min((box.width - 30) / (L.FW * 2), (box.height - 80) / (L.FH * 2), 8));
+  return { v, mx: L.FW / 2, my: L.FH / 2 };
+}
+function drawStage() {
+  if (!L) return;
+  const { v, mx, my } = stageLayout(), canvas = $("stage"), g = canvas.getContext("2d");
+  canvas.width = Math.round(L.FW * 2 * v); canvas.height = Math.round(L.FH * 2 * v);
+  g.fillStyle = "#22252c"; g.fillRect(0, 0, canvas.width, canvas.height);
+  const cell = 12;
+  g.fillStyle = "#2a2e36";
+  for (let y = 0; y < canvas.height; y += cell) for (let x = (y / cell) % 2 ? cell : 0; x < canvas.width; x += cell * 2) g.fillRect(x, y, cell, cell);
+  g.imageSmoothingEnabled = v < 1; g.imageSmoothingQuality = "high";
+  if (L.showOriginal) g.drawImage(L.now, mx * v, my * v, L.FW * v, L.FH * v);
+  g.globalAlpha = L.opacity; g.imageSmoothingEnabled = true;
+  g.drawImage(L.img, (mx + L.ox) * v, (my + L.oy) * v, L.img.width * L.s * v, L.img.height * L.s * v);
+  g.globalAlpha = 1;
+  // What lies outside the frame is not saved: shown dimmed.
+  g.fillStyle = "rgba(10,12,16,.55)";
+  g.fillRect(0, 0, canvas.width, my * v); g.fillRect(0, (my + L.FH) * v, canvas.width, canvas.height);
+  g.fillRect(0, my * v, mx * v, L.FH * v); g.fillRect((mx + L.FW) * v, my * v, canvas.width, L.FH * v);
+  g.setLineDash([6, 4]); g.strokeStyle = "#4fb3ff"; g.lineWidth = 1;
+  g.strokeRect(mx * v + .5, my * v + .5, L.FW * v, L.FH * v); g.setLineDash([]);
+  const pv = $("lu-result");
+  if (pv) { const r = lineupResult(); pv.width = r.width; pv.height = r.height; const pg = pv.getContext("2d"); pg.clearRect(0, 0, r.width, r.height); pg.drawImage(r, 0, 0); }
+}
+function lineupPanel(result) {
+  const d = $("detail");
+  d.innerHTML = `
+    <h2>${esc(L.name)}</h2>
+    <div class="meta">Saves ${L.FW}×${L.FH} (${S.scale}× the original ${L.one.width}×${L.one.height}) · your picture ${L.src.width}×${L.src.height}</div>
+    <div class="previews" style="grid-template-columns:1fr">
+      <div><div class="cap">What will be saved</div><div class="preview"><canvas id="lu-result" style="max-height:170px"></canvas></div></div>
+    </div>
+    <div class="actions">
+      <label class="chk">Opacity <input type="range" id="lu-op" min="0" max="100"> <span id="lu-op-n"></span></label>
+      <label class="chk">Size <input type="range" id="lu-sz" min="1" max="400" step="0.1"> <input type="number" id="lu-sz-n" min="0.1" step="0.1" style="width:90px"> %</label>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <span class="chk">Position</span>
+        <input type="number" id="lu-x" step="any" style="width:80px" title="Left, in the HD picture's pixels">
+        <input type="number" id="lu-y" step="any" style="width:80px" title="Top, in the HD picture's pixels">
+        <button id="lu-l">←</button><button id="lu-u">↑</button><button id="lu-d">↓</button><button id="lu-r">→</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button id="lu-fit">Fit in the frame</button><button id="lu-flip">Flip left ↔ right</button></div>
+      <label class="chk"><input type="checkbox" id="lu-orig"> Show the original underneath</label>
+      <label class="chk"><input type="checkbox" id="lu-clear"> Make the background see-through (the colour at its corners)</label>
+      <label class="chk" id="lu-tol-row">Background tolerance <input type="range" id="lu-tol" min="0" max="160"> <span id="lu-tol-n"></span></label>
+      <label class="chk"><input type="checkbox" id="lu-keep"> Keep the original's shape (only your colours inside its outline)</label>
+      <button id="lu-save" class="primary">Save as the HD picture</button>
+      <button id="lu-close">Close</button>
+    </div>
+    <div id="msg" class="msg hidden"></div>`;
+  const sync = () => {
+    $("lu-op").value = Math.round(L.opacity * 100); $("lu-op-n").textContent = Math.round(L.opacity * 100) + "%";
+    $("lu-sz").value = Math.min(400, L.s * 100).toFixed(1); $("lu-sz-n").value = +(L.s * 100).toFixed(2);
+    $("lu-x").value = +L.ox.toFixed(2); $("lu-y").value = +L.oy.toFixed(2);
+    $("lu-orig").checked = L.showOriginal; $("lu-clear").checked = L.clear; $("lu-keep").checked = L.keepShape;
+    $("lu-tol").value = L.tolerance; $("lu-tol-n").textContent = L.tolerance; $("lu-tol-row").classList.toggle("hidden", !L.clear);
+  };
+  L.changed = () => { sync(); drawStage(); };
+  sync();
+  // Sized about the frame's middle, so it grows and shrinks in place.
+  L.resize = (s, cx = L.FW / 2, cy = L.FH / 2) => {
+    s = Math.max(0.001, s);
+    L.ox = cx - (cx - L.ox) * s / L.s; L.oy = cy - (cy - L.oy) * s / L.s; L.s = s; L.changed();
+  };
+  $("lu-op").oninput = e => { L.opacity = e.target.value / 100; L.changed(); };
+  $("lu-sz").oninput = e => L.resize(e.target.value / 100);
+  $("lu-sz-n").onchange = e => L.resize((+e.target.value || 100) / 100);
+  $("lu-x").onchange = e => { L.ox = +e.target.value || 0; L.changed(); };
+  $("lu-y").onchange = e => { L.oy = +e.target.value || 0; L.changed(); };
+  for (const [id, dx, dy] of [["lu-l", -1, 0], ["lu-r", 1, 0], ["lu-u", 0, -1], ["lu-d", 0, 1]]) $(id).onclick = () => { L.ox += dx; L.oy += dy; L.changed(); };
+  $("lu-fit").onclick = () => { fit(); L.changed(); };
+  $("lu-flip").onclick = () => { L.flip = !L.flip; L.ox = L.FW - L.ox - L.img.width * L.s; prepare(); L.changed(); };
+  $("lu-orig").onchange = e => { L.showOriginal = e.target.checked; L.changed(); };
+  $("lu-clear").onchange = e => { L.clear = e.target.checked; prepare(); L.changed(); };
+  $("lu-tol").onchange = e => { L.tolerance = +e.target.value; prepare(); L.changed(); };
+  $("lu-tol").oninput = e => { $("lu-tol-n").textContent = e.target.value; };
+  $("lu-keep").onchange = e => { L.keepShape = e.target.checked; L.changed(); };
+  $("lu-save").onclick = saveLineup;
+  $("lu-close").onclick = closeLineup;
+  if (result) showMessage(result.kind, result.text);
+}
+async function saveLineup() {
+  const r = lineupResult(), notes = [];
+  if (hasClear(L.one) && !hasClear(r)) notes.push("warning: nothing in it is see-through, but the original has see-through pixels, so it will draw a box around itself in the game. Tick \"Make the background see-through\" or \"Keep the original's shape\"");
+  status(`Writing ${L.name}…`);
+  await commit(L.name, r);
+  L.now = (await picture(L.name, true)) || L.now;
+  lineupPanel({ kind: notes.length ? "warn" : "good", text: `Saved ${L.FW}×${L.FH}. Restart the game to see it.${notes.length ? " " + notes.join(" ") : ""}` });
+  drawStage();
+  status(`Saved ${L.name} · ${S.edits.size} of your edits`);
+  return r;
+}
+function closeLineup(reselect = true) {
+  const name = L?.name;
+  L = null;
+  $("lineup-view").classList.add("hidden");
+  $("rooms-view").classList.toggle("hidden", S.tab !== "rooms");
+  $("sprites-view").classList.toggle("hidden", S.tab !== "sprites");
+  if (S.tab === "sprites") { const el = document.querySelector(`.cell[data-name="${CSS.escape(name)}"]`); if (el) fillThumb(el); }
+  if (S.tab === "rooms" && S.room) drawRoom();
+  if (name && reselect) select(name);
+}
+{
+  const stage = $("stage");
+  let from = null;
+  stage.addEventListener("pointerdown", ev => { if (!L) return; from = { x: ev.clientX, y: ev.clientY, ox: L.ox, oy: L.oy }; stage.setPointerCapture(ev.pointerId); });
+  stage.addEventListener("pointermove", ev => {
+    if (!from || !L) return;
+    const rect = stage.getBoundingClientRect(), v = stage.width / rect.width / stageLayout().v;
+    L.ox = Math.round(from.ox + (ev.clientX - from.x) * v); L.oy = Math.round(from.oy + (ev.clientY - from.y) * v);
+    L.changed();
+  });
+  stage.addEventListener("pointerup", () => { from = null; });
+  stage.addEventListener("wheel", ev => {
+    if (!L) return;
+    ev.preventDefault();
+    const rect = stage.getBoundingClientRect(), { v, mx, my } = stageLayout();
+    const cx = (ev.clientX - rect.left) * stage.width / rect.width / v - mx, cy = (ev.clientY - rect.top) * stage.height / rect.height / v - my;
+    L.resize(L.s * (ev.deltaY < 0 ? 1.02 : 1 / 1.02), cx, cy);
+  }, { passive: false });
+  stage.addEventListener("dragover", ev => ev.preventDefault());
+  stage.addEventListener("drop", ev => { ev.preventDefault(); const f = ev.dataTransfer.files[0]; if (f && L) startLineup(L.name, f); });
+  document.addEventListener("keydown", ev => {
+    if (!L || !$("lu-save") || ev.target.matches?.("input[type=number], input[type=text]")) return;
+    const step = ev.shiftKey ? 10 : 1;
+    const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
+    if (!move) return;
+    ev.preventDefault(); L.ox += move[0]; L.oy += move[1]; L.changed();
+  });
+  window.addEventListener("resize", () => drawStage());
+}
 
 /** Puts the picture in <file> in as the HD copy of <name>: into my-hd under the name, and into the game's hd folder. */
 async function replace(name, file, { quiet } = {}) {
@@ -681,6 +887,17 @@ async function commit(name, mine) {
   S.edits.add(name);
   forget(entry.id);
   $("reapply").disabled = false;
+  markEdits(entry.id);
+}
+/** Marks, in the pictures shown, which names of the file <id> are your edits. */
+function markEdits(id) {
+  for (const n of S.byId.get(id) || []) {
+    const label = document.querySelector(`.cell[data-name="${CSS.escape(n)}"] .label`);
+    if (!label) continue;
+    const dot = label.querySelector(".edited");
+    if (S.edits.has(n) && !dot) label.insertAdjacentHTML("afterbegin", '<span class="edited">● </span>');
+    if (!S.edits.has(n) && dot) dot.remove();
+  }
 }
 
 // --- chopping a painted room -----------------------------------------------------------------------------------------
@@ -890,7 +1107,7 @@ $("export-room").onclick = exportRoom;
 $("chop-room").onclick = () => { $("chop-in").value = ""; $("chop-in").click(); };
 $("chop-in").addEventListener("change", e => { const f = e.target.files[0]; if (f) loadPainted(f); });
 $("reapply").onclick = reapply;
-window.hdEditor = { openRoot, openRoom, select, replace, revert, reapply, loadPainted, chop, undoChop, exportRoom, picture, state: S, turnFromFile, turnToFile, showTab, openFolder };
+window.hdEditor = { startLineup, saveLineup, closeLineup, lineup: () => L, openRoot, openRoom, select, replace, revert, reapply, loadPainted, chop, undoChop, exportRoom, picture, state: S, turnFromFile, turnToFile, showTab, openFolder };
 </script>
 </body>
 </html>

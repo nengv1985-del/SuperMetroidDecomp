@@ -62,6 +62,17 @@ browser. Open it in **Chrome or Edge** on a computer and click **Open game folde
 - **Replace with my picture…** (or drop a PNG on the panel) checks the size and offers to resize a picture of the
   right shape. It flips or rotates the picture into the way the file is stored, writes it into `assets/hd/`, and keeps
   your copy, as you painted it, in `my-hd/<name>.png` next to `assets`.
+- **Line up my picture over it…** lays a picture of any size over the selected one (Samus, an enemy, a boss frame)
+  so you can line it up:
+  - **Moving:** drag it, use the arrow keys (Shift: 10 pixels), or type the position.
+  - **Sizing:** the mouse wheel sizes it about the pointer, or use the slider or a typed percent.
+  - **Fading:** the opacity slider lets you see the original underneath.
+  - **Flip left ↔ right:** for a render that faces the other way.
+  - **Make the background see-through:** clears the colour at the picture's corners, wherever it joins the edge, with
+    a tolerance slider. Use it for a render on a solid backdrop.
+  - **Keep the original's shape:** keeps only what lies inside the original's outline.
+  **Save as the HD picture** cuts out exactly the frame, at 6× the original, and saves it like a replacement. What lies
+  outside the frame is shown dimmed and is not saved.
 - **Undo** puts the original back.
 - **Re-apply my edits** copies everything in `my-hd` back into `assets/hd/` after the game has made its assets again.
 - **Painting a whole room at once:**
