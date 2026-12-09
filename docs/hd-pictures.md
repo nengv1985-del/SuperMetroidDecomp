@@ -48,6 +48,26 @@ Pictures are stored once by content and named by a hash id. Each name the game u
 its file's id, and with any flip or rotation. One file can therefore serve several things, flipped or rotated, and its
 HD copy is flipped and rotated with it.
 
+## The HD editor
+
+`tools/hd-editor/hd-editor.html` (also in the Windows download, next to the game) is a picture editor that runs in your
+browser. Open it in **Chrome or Edge** on a computer and click **Open game folder…**. Pick the folder that contains
+`assets`, and allow the browser to edit it.
+
+- **Rooms:** pick a room from the list and it is drawn from its tiles, with the HD art. Click any tile to see its
+  picture. Every other place in the room that uses the same tile is outlined. **Save room picture** saves the whole
+  room at HD size, to use as a reference while you paint.
+- **Characters & pictures:** browse every picture by its readable name (`samus/body/…`, `enemies/…`, `bosses/…`,
+  menus, HUD…), or search by name.
+- **Replace with my picture…** (or drop a PNG on the panel) checks the size and offers to resize a picture of the
+  right shape. It flips or rotates the picture into the way the file is stored, writes it into `assets/hd/`, and keeps
+  your copy, as you painted it, in `my-hd/<name>.png` next to `assets`.
+- **Undo** puts the original back.
+- **Re-apply my edits** copies everything in `my-hd` back into `assets/hd/` after the game has made its assets again.
+
+The editor draws a room's tiles and its level background. It does not draw enemies, doors or the backgrounds of
+rooms that have their own picture behind them. Find those under **Characters & pictures**.
+
 ## What the game does with them
 
 - Every picture loaded is drawn from its HD copy, if there is one. The texture reports the picture's normal size, so

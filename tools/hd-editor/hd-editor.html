@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Super Metroid Rebirth – HD Editor</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --panel2: #23272f; --line: #323844; --text: #e6e8ec; --dim: #9aa3b2;
+    --accent: #4fb3ff; --good: #5bd38a; --warn: #ffb547; --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, "Segoe UI", sans-serif; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: #1d5f91; border-color: #2a7bbb; }
+  #app { display: grid; grid-template-rows: auto 1fr; height: 100%; }
+  header { display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 10px 0 0; font-weight: 600; }
+  .tabs button.active { background: var(--accent); color: #06121d; border-color: var(--accent); }
+  #status { color: var(--dim); margin-left: auto; font-size: 13px; }
+  main { display: grid; grid-template-columns: 280px 1fr 340px; min-height: 0; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); overflow: auto; min-height: 0; }
+  #detail { border-right: none; border-left: 1px solid var(--line); padding: 12px; }
+  #center { overflow: auto; min-height: 0; position: relative; }
+  .list-head { position: sticky; top: 0; background: var(--panel); padding: 8px; border-bottom: 1px solid var(--line); z-index: 1; }
+  .list-head input { width: 100%; }
+  .group { padding: 6px 10px 2px; color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .item { padding: 3px 10px 3px 18px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+  .item:hover { background: var(--panel2); }
+  .item.active { background: #1d3b55; }
+  .crumbs { padding: 8px 12px; color: var(--dim); position: sticky; top: 0; background: var(--bg); z-index: 1; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .crumbs b { color: var(--text); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; padding: 12px; }
+  .cell { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; cursor: pointer; text-align: center; }
+  .cell:hover { border-color: var(--accent); }
+  .cell.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .cell .thumb { height: 88px; display: flex; align-items: center; justify-content: center; background: repeating-conic-gradient(#2a2e36 0 25%, #22252c 0 50%) 0 0/12px 12px; border-radius: 4px; }
+  .cell canvas { max-width: 100%; max-height: 88px; image-rendering: pixelated; }
+  .cell .label { font-size: 11px; color: var(--dim); margin-top: 4px; word-break: break-all; line-height: 1.2; }
+  .cell .edited { color: var(--good); }
+  .folder { display: flex; align-items: center; justify-content: center; height: 88px; font-size: 34px; }
+  #hover { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #room-wrap { padding: 12px; }
+  #room { image-rendering: pixelated; cursor: crosshair; display: block; }
+  .preview { background: repeating-conic-gradient(#2a2e36 0 25%, #22252c 0 50%) 0 0/12px 12px; border: 1px solid var(--line); border-radius: 6px; display: flex; align-items: center; justify-content: center; min-height: 120px; padding: 6px; }
+  .preview canvas { image-rendering: pixelated; max-width: 100%; }
+  .previews { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+  .previews .cap { font-size: 12px; color: var(--dim); margin-bottom: 3px; }
+  #detail h2 { font-size: 14px; margin: 0 0 4px; word-break: break-all; }
+  .meta { font-size: 12px; color: var(--dim); word-break: break-all; }
+  .actions { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .drop { border: 2px dashed var(--line); border-radius: 8px; padding: 14px; text-align: center; color: var(--dim); margin-top: 8px; }
+  .drop.over { border-color: var(--accent); color: var(--text); }
+  .msg { margin-top: 10px; padding: 8px 10px; border-radius: 6px; font-size: 13px; }
+  .msg.good { background: #183826; color: var(--good); }
+  .msg.warn { background: #3a2d14; color: var(--warn); }
+  .msg.bad { background: #3d1c1c; color: var(--bad); }
+  .twins { margin-top: 8px; font-size: 12px; color: var(--dim); max-height: 140px; overflow: auto; }
+  .twins div { word-break: break-all; }
+  #welcome { max-width: 680px; margin: 60px auto; padding: 0 20px; }
+  #welcome h2 { margin-top: 0; }
+  #welcome li { margin: 6px 0; }
+  .hidden { display: none !important; }
+  label.chk { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); }
+  kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Super Metroid Rebirth · HD Editor</h1>
+    <button id="open" class="primary">Open game folder…</button>
+    <span class="tabs">
+      <button data-tab="rooms" class="active" disabled>Rooms</button>
+      <button data-tab="sprites" disabled>Characters &amp; pictures</button>
+    </span>
+    <button id="reapply" disabled title="Copy every edit in my-hd back into the game's assets (after the game made its assets again)">Re-apply my edits</button>
+    <span id="status">No folder open</span>
+  </header>
+  <main>
+    <aside id="left"><div class="list-head"><input id="filter" placeholder="Search…" disabled></div><div id="list"></div></aside>
+    <section id="center">
+      <div id="welcome">
+        <h2>Paint the game in high detail</h2>
+        <ol>
+          <li>Extract the game's assets first (start the game once, or run <kbd>SuperMetroidRebirthAssets.exe</kbd>), so the folder has an <kbd>assets</kbd> folder with <kbd>assets\hd</kbd> inside.</li>
+          <li>Click <b>Open game folder…</b> and choose the folder that <i>contains</i> <kbd>assets</kbd> (the one with <kbd>SuperMetroidRebirth.exe</kbd>). Allow the browser to edit it.</li>
+          <li><b>Rooms</b>: pick a room, click any tile to see and replace its picture. Every place that uses the same tile is outlined.</li>
+          <li><b>Characters &amp; pictures</b>: browse Samus, enemies, bosses, menus… by folder, click one to replace it.</li>
+          <li>Restart the game to see your changes.</li>
+        </ol>
+        <p>Your pictures are also kept in a <kbd>my-hd</kbd> folder next to <kbd>assets</kbd>, under their readable names. When the game makes its assets again (a new build), click <b>Re-apply my edits</b>.</p>
+        <p class="meta">Needs Chrome or Edge on a computer (other browsers can't edit folders).</p>
+      </div>
+      <div id="rooms-view" class="hidden">
+        <div class="crumbs">
+          <b id="room-name">Pick a room</b>
+          <label class="chk">Zoom <select id="zoom"></select></label>
+          <label class="chk"><input type="checkbox" id="show-hd" checked> Show HD</label>
+          <label class="chk"><input type="checkbox" id="show-grid"> Grid</label>
+          <label class="chk"><input type="checkbox" id="show-bg" checked> Background</label>
+          <button id="export-room" disabled title="Save the whole room as one picture at HD size, to paint over as a reference">Save room picture</button>
+          <span id="hover" class="meta"></span>
+        </div>
+        <div id="room-wrap"><canvas id="room" width="0" height="0"></canvas></div>
+      </div>
+      <div id="sprites-view" class="hidden">
+        <div class="crumbs" id="sprite-crumbs"></div>
+        <div class="grid" id="sprite-grid"></div>
+      </div>
+    </section>
+    <aside id="detail"><p class="meta">Click a tile or a picture to see it here.</p></aside>
+  </main>
+</div>
+<input type="file" id="file-in" accept="image/png,image/*" class="hidden">
+<script>
+"use strict";
+// ---------------------------------------------------------------------------------------------------------------
+// The assets: pictures.json lists every picture by its name, with the id of the file that holds it and the turn
+// (flags: 1 flip left-right, 2 flip top-bottom, 4 swap axes) that makes the name's picture from the file. The file is
+// assets/pictures/<id[0..2]>/<id>.png and its HD copy assets/hd/pictures/<id[0..2]>/<id>.png. Rooms are
+// assets/rooms/<area>/<level>_in_<graphics>.json: { tile_size, graphics, tiles: { letter: tile }, rows: [string] }.
+// ---------------------------------------------------------------------------------------------------------------
+const FLIP_X = 1, FLIP_Y = 2, SWAP = 4;
+const S = {
+  root: null, assets: null, names: new Map(), byId: new Map(), scale: 1, rooms: [], tab: "rooms",
+  file1x: new Map(), fileHd: new Map(), named: new Map(), edits: new Set(),
+  room: null, selected: null, folder: "",
+};
+const $ = id => document.getElementById(id);
+const status = t => { $("status").textContent = t; };
+
+// --- folders -------------------------------------------------------------------------------------------------------
+async function dirAt(dir, parts, create) {
+  for (const part of parts) {
+    try { dir = await dir.getDirectoryHandle(part, { create }); } catch { return null; }
+  }
+  return dir;
+}
+async function fileAt(dir, path) {
+  const parts = path.split("/");
+  const folder = await dirAt(dir, parts.slice(0, -1), false);
+  if (!folder) return null;
+  try { return await (await folder.getFileHandle(parts.at(-1))).getFile(); } catch { return null; }
+}
+async function writeAt(dir, path, blob) {
+  const parts = path.split("/");
+  const folder = await dirAt(dir, parts.slice(0, -1), true);
+  const handle = await folder.getFileHandle(parts.at(-1), { create: true });
+  const out = await handle.createWritable();
+  await out.write(blob);
+  await out.close();
+}
+async function removeAt(dir, path) {
+  const parts = path.split("/");
+  const folder = await dirAt(dir, parts.slice(0, -1), false);
+  if (folder) { try { await folder.removeEntry(parts.at(-1)); } catch {} }
+}
+async function* walk(dir, prefix = "") {
+  for await (const [name, handle] of dir.entries()) {
+    if (handle.kind === "directory") yield* walk(handle, prefix + name + "/");
+    else yield [prefix + name, handle];
+  }
+}
+
+// --- pictures --------------------------------------------------------------------------------------------------------
+const filePath = id => `pictures/${id.slice(0, 2)}/${id}.png`;
+const hdPath = id => `hd/${filePath(id)}`;
+const myHd = async create => dirAt(S.root, ["my-hd"], create);
+
+function canvasOf(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
+async function readCanvas(file) {
+  const bitmap = await createImageBitmap(file);
+  const c = canvasOf(bitmap.width, bitmap.height);
+  c.getContext("2d").drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return c;
+}
+/** One step of a turn, exact pixel for pixel: a transpose or a flip. */
+function step(src, kind) {
+  const swap = kind === "swap";
+  const c = canvasOf(swap ? src.height : src.width, swap ? src.width : src.height);
+  const g = c.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  if (kind === "swap") g.setTransform(0, 1, 1, 0, 0, 0);
+  if (kind === "x") g.setTransform(-1, 0, 0, 1, src.width, 0);
+  if (kind === "y") g.setTransform(1, 0, 0, -1, 0, src.height);
+  g.drawImage(src, 0, 0);
+  return c;
+}
+/** The name's picture from the file's: as the game turns it (swap axes, then flip top-bottom, then left-right). */
+function turnFromFile(src, turn) {
+  if (turn & SWAP) src = step(src, "swap");
+  if (turn & FLIP_Y) src = step(src, "y");
+  if (turn & FLIP_X) src = step(src, "x");
+  return src;
+}
+/** The file's picture from the name's: the game's turn undone. */
+function turnToFile(src, turn) {
+  if (turn & FLIP_X) src = step(src, "x");
+  if (turn & FLIP_Y) src = step(src, "y");
+  if (turn & SWAP) src = step(src, "swap");
+  return src;
+}
+async function loadFile(id, hd) {
+  const cache = hd ? S.fileHd : S.file1x;
+  if (cache.has(id)) return cache.get(id);
+  const promise = (async () => {
+    const f = await fileAt(S.assets, hd ? hdPath(id) : filePath(id));
+    return f ? readCanvas(f) : null;
+  })();
+  cache.set(id, promise);
+  return promise;
+}
+function resolveName(name, graphics) {
+  return graphics ? name.replaceAll("{graphics}", graphics) : name;
+}
+/** The picture a name shows, turned as it is shown: its 1x picture, or its HD copy (null where it has none). */
+async function picture(name, hd) {
+  const key = (hd ? "hd|" : "1x|") + name;
+  if (S.named.has(key)) return S.named.get(key);
+  const entry = S.names.get(name);
+  const promise = entry ? loadFile(entry.id, hd).then(c => c && turnFromFile(c, entry.turn)) : Promise.resolve(null);
+  S.named.set(key, promise);
+  return promise;
+}
+function forget(id) {
+  S.file1x.delete(id); S.fileHd.delete(id);
+  for (const name of S.byId.get(id) || []) { S.named.delete("hd|" + name); S.named.delete("1x|" + name); }
+}
+function pngBlob(c) { return new Promise(res => c.toBlob(res, "image/png")); }
+function enlarge(src, k, smooth) {
+  const c = canvasOf(src.width * k, src.height * k);
+  const g = c.getContext("2d");
+  g.imageSmoothingEnabled = !!smooth;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+function resized(src, w, h) {
+  const c = canvasOf(w, h);
+  const g = c.getContext("2d");
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.drawImage(src, 0, 0, w, h);
+  return c;
+}
+function hasClear(c) {
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 255) return true;
+  return false;
+}
+
+// --- opening -------------------------------------------------------------------------------------------------------
+async function openRoot(root) {
+  let assets = await dirAt(root, ["assets"], false);
+  if (!assets) {
+    if (await fileAt(root, "pictures.json")) throw new Error("This is the assets folder itself. Choose the folder that contains it (one level up).");
+    throw new Error("There is no assets folder here. Choose the folder with SuperMetroidRebirth.exe and assets in it, after the game has made its assets.");
+  }
+  status("Reading pictures.json…");
+  const list = await fileAt(assets, "pictures.json");
+  if (!list) throw new Error("assets has no pictures.json: the assets are not made yet, or are from an old version.");
+  const data = JSON.parse(await list.text());
+  S.root = root; S.assets = assets; S.names.clear(); S.byId.clear();
+  S.file1x.clear(); S.fileHd.clear(); S.named.clear();
+  for (const [name, { id, turn }] of Object.entries(data.pictures)) {
+    S.names.set(name, { id, turn: turn | 0 });
+    if (!S.byId.has(id)) S.byId.set(id, []);
+    S.byId.get(id).push(name);
+  }
+  const scaleFile = await fileAt(assets, "hd/scale.txt");
+  S.scale = scaleFile ? parseInt((await scaleFile.text()).trim(), 10) || 1 : 1;
+
+  status("Finding rooms…");
+  S.rooms = [];
+  const roomsDir = await dirAt(assets, ["rooms"], false);
+  if (roomsDir) {
+    for await (const [path, handle] of walk(roomsDir)) {
+      const parts = path.split("/");
+      if (parts.length !== 2 || !parts[1].endsWith(".json") || !parts[1].includes("_in_") || parts[1].endsWith(".drips.json")) continue;
+      const file = parts[1].slice(0, -5);
+      const cut = file.lastIndexOf("_in_");
+      S.rooms.push({ area: parts[0], level: file.slice(0, cut), graphics: file.slice(cut + 4), path: "rooms/" + path, handle });
+    }
+  }
+  S.rooms.sort((a, b) => a.area.localeCompare(b.area) || a.level.localeCompare(b.level) || a.graphics.localeCompare(b.graphics));
+
+  S.edits.clear();
+  const mine = await myHd(false);
+  if (mine) for await (const [path] of walk(mine)) if (path.endsWith(".png")) S.edits.add(path);
+
+  for (const b of document.querySelectorAll(".tabs button")) b.disabled = false;
+  $("filter").disabled = false;
+  $("reapply").disabled = S.edits.size === 0;
+  $("welcome").classList.add("hidden");
+  status(`${S.names.size.toLocaleString()} pictures · ${S.rooms.length} rooms · HD ${S.scale > 1 ? S.scale + "×" : "missing"} · ${S.edits.size} of your edits`);
+  if (S.scale <= 1) showMessage("warn", "This assets folder has no HD copies (hd/scale.txt is missing). Make the assets with the HD extractor, then open the folder again.");
+  showTab(S.tab);
+}
+
+// --- left list -----------------------------------------------------------------------------------------------------
+function renderList() {
+  const list = $("list"), q = $("filter").value.trim().toLowerCase();
+  list.innerHTML = "";
+  if (S.tab === "rooms") {
+    let area = null;
+    for (const room of S.rooms) {
+      const label = `${room.level.replaceAll("_", " ")}  (${room.graphics.replaceAll("_", " ")})`;
+      if (q && !(room.area + " " + label).toLowerCase().includes(q)) continue;
+      if (room.area !== area) { area = room.area; list.insertAdjacentHTML("beforeend", `<div class="group">${esc(area.replaceAll("_", " "))}</div>`); }
+      const el = document.createElement("div");
+      el.className = "item" + (S.room?.path === room.path ? " active" : "");
+      el.textContent = label; el.title = room.path;
+      el.onclick = () => openRoom(room);
+      list.append(el);
+    }
+    if (!S.rooms.length) list.innerHTML = `<p class="meta" style="padding:10px">No room layouts found in assets/rooms.</p>`;
+  } else {
+    // Top-level folders, then search results across every name.
+    if (q) {
+      const hits = [...S.names.keys()].filter(n => n.toLowerCase().includes(q) && !n.endsWith(".regions.png")).slice(0, 400);
+      for (const name of hits) {
+        const el = document.createElement("div");
+        el.className = "item"; el.textContent = name; el.title = name;
+        el.onclick = () => { openFolder(name.split("/").slice(0, -1).join("/")); select(name); };
+        list.append(el);
+      }
+      if (!hits.length) list.innerHTML = `<p class="meta" style="padding:10px">Nothing matches.</p>`;
+    } else {
+      for (const top of topFolders()) {
+        const el = document.createElement("div");
+        el.className = "item" + (S.folder.split("/")[0] === top ? " active" : "");
+        el.textContent = top; el.onclick = () => openFolder(top);
+        list.append(el);
+      }
+    }
+  }
+}
+function topFolders() {
+  const set = new Set();
+  for (const n of S.names.keys()) if (n.includes("/")) set.add(n.split("/")[0]);
+  return [...set].sort();
+}
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function showTab(tab) {
+  S.tab = tab;
+  for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("active", b.dataset.tab === tab);
+  $("rooms-view").classList.toggle("hidden", tab !== "rooms");
+  $("sprites-view").classList.toggle("hidden", tab !== "sprites");
+  $("filter").placeholder = tab === "rooms" ? "Search rooms…" : "Search all picture names…";
+  renderList();
+  if (tab === "sprites") openFolder(S.folder || topFolders().find(f => f === "samus") || topFolders()[0] || "");
+}
+
+// --- rooms ---------------------------------------------------------------------------------------------------------
+async function openRoom(room) {
+  status(`Loading ${room.path}…`);
+  let layout;
+  try { layout = JSON.parse(await (await room.handle.getFile()).text()); }
+  catch (e) { return showMessage("bad", `Cannot read ${room.path}: ${e.message}`); }
+  if (!Array.isArray(layout.rows) || !layout.tiles) return showMessage("bad", `${room.path} is not a room layout.`);
+  const size = layout.tile_size || 16;
+  const cols = Math.max(...layout.rows.map(r => r.length)), rows = layout.rows.length;
+  S.room = { ...room, layout, size, cols, rows };
+  // The picture each tile shows (an animated one by its first picture).
+  S.room.cell = (c, r) => {
+    const letter = layout.rows[r]?.[c];
+    const tile = letter === undefined ? null : layout.tiles[letter];
+    const name = tile?.picture ?? tile?.pictures?.[0];
+    return name ? resolveName(name, layout.graphics) : null;
+  };
+  // What the level draws behind it, where it is one picture of its own.
+  const bg = `backdrops/${room.graphics}/level_${room.level}.png`;
+  S.room.background = S.names.has(bg) ? bg : null;
+  const names = new Set();
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const n = S.room.cell(c, r); if (n) names.add(n); }
+  S.room.names = names;
+  $("room-name").textContent = `${room.area.replaceAll("_", " ")} › ${room.level.replaceAll("_", " ")} (${room.graphics.replaceAll("_", " ")}) · ${cols}×${rows} tiles`;
+  // Zooms that keep the canvas within what a browser draws.
+  const zoom = $("zoom"), keep = +zoom.value || 2;
+  zoom.innerHTML = "";
+  for (const z of [1, 2, 3, 4, 6, 8]) {
+    const w = cols * size * z, h = rows * size * z;
+    if (w > 16000 || h > 16000 || w * h > 120e6) break;
+    zoom.insertAdjacentHTML("beforeend", `<option value="${z}">${z}×</option>`);
+  }
+  zoom.value = [...zoom.options].some(o => +o.value === keep) ? keep : zoom.options[zoom.options.length - 1]?.value;
+  $("export-room").disabled = false;
+  renderList();
+  await drawRoom();
+  status(`${room.path} · ${names.size} different tile pictures`);
+}
+async function drawRoom() {
+  const R = S.room; if (!R) return;
+  const z = +$("zoom").value || 1, t = R.size * z, hd = $("show-hd").checked;
+  const canvas = $("room"), g = canvas.getContext("2d");
+  canvas.width = R.cols * t; canvas.height = R.rows * t;
+  g.fillStyle = R.layout.backdrop || "#000"; g.fillRect(0, 0, canvas.width, canvas.height);
+  g.imageSmoothingQuality = "high";
+  // A picture is drawn at its own size in the room's pixels: an HD copy smoothed down, a 1x picture kept sharp.
+  const put = (p, base, x, y) => { g.imageSmoothingEnabled = p.width > base.width && p.width > base.width * z; g.drawImage(p, x, y, base.width * z, base.height * z); };
+  if (R.background && $("show-bg").checked) {
+    const base = await picture(R.background, false), p = (hd && await picture(R.background, true)) || base;
+    if (p && base) put(p, base, 0, 0);
+  }
+  const pics = new Map();
+  await Promise.all([...R.names].map(async n => {
+    const base = await picture(n, false);
+    pics.set(n, base && [(hd && await picture(n, true)) || base, base]);
+  }));
+  for (let r = 0; r < R.rows; r++) for (let c = 0; c < R.cols; c++) {
+    const n = R.cell(c, r), p = n && pics.get(n);
+    if (p) put(p[0], p[1], c * t, r * t);
+  }
+  if ($("show-grid").checked) {
+    g.strokeStyle = "rgba(255,255,255,.12)"; g.lineWidth = 1; g.beginPath();
+    for (let c = 0; c <= R.cols; c++) { g.moveTo(c * t + .5, 0); g.lineTo(c * t + .5, canvas.height); }
+    for (let r = 0; r <= R.rows; r++) { g.moveTo(0, r * t + .5); g.lineTo(canvas.width, r * t + .5); }
+    g.stroke();
+  }
+  // Every tile that shows the selected picture's file, outlined.
+  const sel = S.selected && S.names.get(S.selected);
+  if (sel) {
+    g.lineWidth = Math.max(2, z); g.strokeStyle = "#4fb3ff";
+    for (let r = 0; r < R.rows; r++) for (let c = 0; c < R.cols; c++) {
+      const n = R.cell(c, r);
+      if (n && S.names.get(n)?.id === sel.id) g.strokeRect(c * t + 1, r * t + 1, t - 2, t - 2);
+    }
+  }
+}
+function cellAt(ev) {
+  const R = S.room, canvas = $("room"), rect = canvas.getBoundingClientRect();
+  const t = R.size * (+$("zoom").value || 1);
+  const x = (ev.clientX - rect.left) * canvas.width / rect.width, y = (ev.clientY - rect.top) * canvas.height / rect.height;
+  return { c: Math.floor(x / t), r: Math.floor(y / t) };
+}
+$("room").addEventListener("mousemove", ev => {
+  if (!S.room) return;
+  const { c, r } = cellAt(ev), n = S.room.cell(c, r);
+  $("hover").textContent = `(${c}, ${r}) ${n ?? "empty"}`;
+});
+$("room").addEventListener("click", ev => {
+  if (!S.room) return;
+  const { c, r } = cellAt(ev), n = S.room.cell(c, r);
+  if (n) select(n, `tile (${c}, ${r}) of this room`);
+  else if (S.room.background && $("show-bg").checked) select(S.room.background, "the room's background");
+});
+async function exportRoom() {
+  const R = S.room; if (!R) return;
+  let k = S.scale > 1 ? S.scale : 1;
+  while (k > 1 && (R.cols * R.size * k > 16000 || R.rows * R.size * k > 16000 || (R.cols * R.rows * (R.size * k) ** 2) > 200e6)) k--;
+  status(`Drawing the room at ${k}×…`);
+  const c = canvasOf(R.cols * R.size * k, R.rows * R.size * k), g = c.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  for (let r = 0; r < R.rows; r++) for (let col = 0; col < R.cols; col++) {
+    const n = R.cell(col, r); if (!n) continue;
+    const p = (await picture(n, true)) || (await picture(n, false));
+    if (p) g.drawImage(p, col * R.size * k, r * R.size * k, R.size * k, R.size * k);
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await pngBlob(c));
+  a.download = `${R.area}_${R.level}_in_${R.graphics}_${k}x.png`;
+  a.click();
+  status(`Saved ${a.download}: a reference to paint over. Replace tiles one by one by clicking them.`);
+}
+
+// --- sprites -------------------------------------------------------------------------------------------------------
+let observer;
+function openFolder(folder) {
+  S.folder = folder;
+  const prefix = folder ? folder + "/" : "";
+  const sub = new Set(), files = [];
+  for (const n of S.names.keys()) {
+    if (!n.startsWith(prefix) || n.endsWith(".regions.png")) continue;
+    const rest = n.slice(prefix.length);
+    if (rest.includes("/")) sub.add(rest.split("/")[0]); else files.push(n);
+  }
+  const crumbs = $("sprite-crumbs");
+  crumbs.innerHTML = "";
+  const parts = folder ? folder.split("/") : [];
+  const link = (label, to) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => openFolder(to); crumbs.append(b); };
+  link("All", "");
+  parts.forEach((p, i) => link(p, parts.slice(0, i + 1).join("/")));
+  crumbs.insertAdjacentHTML("beforeend", `<span class="meta">${sub.size} folders · ${files.length} pictures</span>`);
+  const grid = $("sprite-grid");
+  grid.innerHTML = "";
+  observer?.disconnect();
+  observer = new IntersectionObserver(entries => {
+    for (const e of entries) if (e.isIntersecting) { observer.unobserve(e.target); fillThumb(e.target); }
+  }, { root: $("center"), rootMargin: "300px" });
+  for (const s of [...sub].sort()) {
+    const el = document.createElement("div");
+    el.className = "cell"; el.innerHTML = `<div class="folder">📁</div><div class="label">${esc(s)}</div>`;
+    el.onclick = () => openFolder(prefix + s);
+    grid.append(el);
+  }
+  for (const n of files.sort()) {
+    const el = document.createElement("div");
+    el.className = "cell" + (S.selected === n ? " active" : ""); el.dataset.name = n;
+    const mine = S.edits.has(n);
+    el.innerHTML = `<div class="thumb"></div><div class="label">${mine ? '<span class="edited">● </span>' : ""}${esc(n.slice(prefix.length))}</div>`;
+    el.onclick = () => select(n);
+    grid.append(el); observer.observe(el);
+  }
+  renderList();
+}
+async function fillThumb(el) {
+  const p = (await picture(el.dataset.name, true)) || (await picture(el.dataset.name, false));
+  const box = el.querySelector(".thumb"); box.innerHTML = "";
+  if (!p) { box.textContent = "missing"; return; }
+  const c = canvasOf(p.width, p.height); c.getContext("2d").drawImage(p, 0, 0);
+  box.append(c);
+}
+
+// --- the picture panel ---------------------------------------------------------------------------------------------
+let message = null;
+function showMessage(kind, text) { message = { kind, text }; const m = $("msg"); if (m) { m.className = "msg " + kind; m.textContent = text; m.classList.remove("hidden"); } else if (!S.selected) { $("detail").innerHTML = `<div class="msg ${kind}">${esc(text)}</div>`; } }
+const turnText = t => !t ? "as stored" : [t & SWAP && "turned a quarter", t & FLIP_Y && "flipped top to bottom", t & FLIP_X && "flipped left to right"].filter(Boolean).join(", ");
+
+async function select(name, where) {
+  S.selected = name; message = null;
+  for (const el of document.querySelectorAll(".cell")) el.classList.toggle("active", el.dataset.name === name);
+  const entry = S.names.get(name), d = $("detail");
+  if (!entry) { d.innerHTML = `<div class="msg bad">${esc(name)} is not in pictures.json.</div>`; return; }
+  const twins = (S.byId.get(entry.id) || []).filter(t => !t.endsWith(".regions.png"));
+  const one = await picture(name, false), hd = await picture(name, true);
+  const want = one ? `${one.width * S.scale}×${one.height * S.scale}` : "?";
+  const state = !hd ? "no HD copy" : (S.edits.has(name) || twins.some(t => S.edits.has(t))) ? "your edit" : "original, enlarged";
+  d.innerHTML = `
+    <h2>${esc(name)}</h2>
+    <div class="meta">${where ? esc(where) + " · " : ""}${one ? one.width + "×" + one.height : "?"} → HD ${hd ? hd.width + "×" + hd.height : "none"} · <b>${state}</b></div>
+    <div class="previews">
+      <div><div class="cap">Original</div><div class="preview" id="pv1"></div></div>
+      <div><div class="cap">HD (in game)</div><div class="preview" id="pv2"></div></div>
+    </div>
+    <div class="actions">
+      <button id="dl" ${hd ? "" : "disabled"}>Download HD picture to paint (${want})</button>
+      <button id="rep" class="primary" ${one && S.scale > 1 ? "" : "disabled"}>Replace with my picture…</button>
+      <button id="rev" ${state === "your edit" ? "" : "disabled"}>Undo: back to the original</button>
+    </div>
+    <div class="drop" id="drop">or drop a PNG here</div>
+    <div id="msg" class="msg hidden"></div>
+    <div class="twins">${twins.length > 1 ? `<b>The same file is also shown as (${twins.length - 1}):</b>` + twins.filter(t => t !== name).map(t => `<div>${esc(t)} · ${turnText(S.names.get(t).turn)}</div>`).join("") + `<div style="margin-top:4px">Replacing it changes all of them (mirrored ones mirrored).</div>` : "Used only by this name."}</div>`;
+  const show = (box, p, max) => { if (!p) { box.textContent = "none"; return; } const k = Math.max(1, Math.floor(max / Math.max(p.width, p.height))); const c = enlarge(p, Math.min(k, 8)); c.style.maxHeight = max + "px"; box.append(c); };
+  show($("pv1"), one, 150); show($("pv2"), hd, 150);
+  $("dl").onclick = async () => { const a = document.createElement("a"); a.href = URL.createObjectURL(await pngBlob(hd)); a.download = name.replaceAll("/", "__"); a.click(); };
+  $("rep").onclick = () => { $("file-in").value = ""; $("file-in").click(); };
+  $("rev").onclick = () => revert(name);
+  const drop = $("drop");
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) replace(name, f); };
+  if (message) showMessage(message.kind, message.text);
+  if (S.tab === "rooms") drawRoom();
+}
+$("file-in").addEventListener("change", e => { const f = e.target.files[0]; if (f && S.selected) replace(S.selected, f); });
+
+/** Puts the picture in <file> in as the HD copy of <name>: into my-hd under the name, and into the game's hd folder. */
+async function replace(name, file, { quiet } = {}) {
+  const entry = S.names.get(name), one = await picture(name, false);
+  if (!entry || !one) return showMessage("bad", "The original picture is missing.");
+  let mine;
+  try { mine = await readCanvas(file); } catch { return showMessage("bad", "That file is not a picture the browser can read."); }
+  const k = mine.width / one.width;
+  const notes = [];
+  if (!(Number.isInteger(k) && k >= 2 && mine.height === one.height * k)) {
+    const want = [one.width * S.scale, one.height * S.scale];
+    const sameShape = Math.abs(mine.width / mine.height - one.width / one.height) < 0.02;
+    if (!sameShape) return showMessage("bad", `Your picture is ${mine.width}×${mine.height}. It must be ${want[0]}×${want[1]} (${S.scale}× the original ${one.width}×${one.height}), or the same shape so it can be resized.`);
+    if (!quiet && !confirm(`Your picture is ${mine.width}×${mine.height}, not ${want[0]}×${want[1]}. Resize it to ${want[0]}×${want[1]}?`)) return;
+    mine = resized(mine, want[0], want[1]);
+    notes.push(`resized to ${want[0]}×${want[1]}`);
+  }
+  if (hasClear(one) && !hasClear(mine)) notes.push("warning: your picture has no transparent pixels, but the original does, so it will draw a box around itself in the game");
+  status(`Writing ${name}…`);
+  const named = await pngBlob(mine);
+  await writeAt(await myHd(true), name, named);
+  await writeAt(S.assets, hdPath(entry.id), await pngBlob(turnToFile(mine, entry.turn)));
+  const others = (S.byId.get(entry.id) || []).filter(t => t !== name && S.edits.has(t));
+  for (const t of others) { await removeAt(await myHd(true), t); S.edits.delete(t); }
+  S.edits.add(name);
+  forget(entry.id);
+  $("reapply").disabled = false;
+  if (!quiet) {
+    await select(name, null);
+    showMessage(notes.some(n => n.startsWith("warning")) ? "warn" : "good", `Saved. Restart the game to see it.${notes.length ? " (" + notes.join("; ") + ")" : ""}`);
+    if (S.tab === "sprites") { const el = document.querySelector(`.cell[data-name="${CSS.escape(name)}"]`); if (el) fillThumb(el); }
+  }
+  status(`Saved ${name} · ${S.edits.size} of your edits`);
+  return true;
+}
+/** The original back: the 1x picture enlarged as the extractor makes it, and the edit taken out of my-hd. */
+async function revert(name) {
+  const entry = S.names.get(name);
+  const one = await loadFile(entry.id, false);
+  await writeAt(S.assets, hdPath(entry.id), await pngBlob(enlarge(one, S.scale, false)));
+  for (const t of S.byId.get(entry.id) || []) if (S.edits.has(t)) { await removeAt(await myHd(true), t); S.edits.delete(t); }
+  forget(entry.id);
+  $("reapply").disabled = S.edits.size === 0;
+  await select(name, null);
+  showMessage("good", "Back to the original. Restart the game to see it.");
+}
+async function reapply() {
+  const mine = await myHd(false); if (!mine) return;
+  let done = 0, gone = [], found = [];
+  for await (const [path, handle] of walk(mine)) if (path.endsWith(".png")) found.push([path, await handle.getFile()]);
+  for (const [path, file] of found) {
+    if (!S.names.has(path)) { gone.push(path); continue; }
+    await replace(path, file, { quiet: true }); done++;
+    status(`Re-applying… ${done}`);
+  }
+  status(`Re-applied ${done} edits${gone.length ? `; ${gone.length} no longer exist in this version` : ""}.`);
+  if (gone.length) alert("These edits name pictures this version of the game no longer has:\n" + gone.slice(0, 30).join("\n"));
+  if (S.selected) select(S.selected); if (S.room) drawRoom();
+}
+
+// --- wiring --------------------------------------------------------------------------------------------------------
+$("open").onclick = async () => {
+  if (!window.showDirectoryPicker) return alert("This browser can't edit folders. Open this page in Chrome or Edge on a computer.");
+  try { await openRoot(await window.showDirectoryPicker({ mode: "readwrite", id: "sm-hd" })); }
+  catch (e) { if (e.name !== "AbortError") { status("Could not open"); alert(e.message); } }
+};
+for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => showTab(b.dataset.tab);
+$("filter").oninput = renderList;
+for (const id of ["zoom", "show-hd", "show-grid", "show-bg"]) $(id).onchange = drawRoom;
+$("export-room").onclick = exportRoom;
+$("reapply").onclick = reapply;
+window.hdEditor = { openRoot, openRoom, select, replace, revert, reapply, picture, state: S, turnFromFile, turnToFile, showTab, openFolder };
+</script>
+</body>
+</html>
