@@ -68,6 +68,7 @@ jobs:
             -p:PublishSingleFile=true -o out/rebirth-assets-tool
           cp out/rebirth-assets-tool/SuperMetroidRebirthAssets.exe out/rebirth-hd-windows/
           cp godot/REBIRTH-SETUP.md godot/CREDITS.md docs/hd-pictures.md out/rebirth-hd-windows/
+          python tools/hd-editor/room_backdrops.py
           cp tools/hd-editor/hd-editor.html out/rebirth-hd-windows/
       - name: Publish the HD extractor for Linux
         run: |
