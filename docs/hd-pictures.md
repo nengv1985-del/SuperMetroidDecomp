@@ -71,6 +71,13 @@ browser. Open it in **Chrome or Edge** on a computer and click **Open game folde
   - **Make the background see-through:** clears the colour at the picture's corners, wherever it joins the edge, with
     a tolerance slider. Use it for a render on a solid backdrop.
   - **Keep the original's shape:** keeps only what lies inside the original's outline.
+  - **Snap into place** keeps the size and moves your picture so its solid part lands on the original's outline:
+    feet first, then wherever within a few pixels the two outlines overlap most. The panel shows how much they
+    overlap. **Size and snap to the original** first makes it as tall as the original.
+  - **Next frame: start with this size and settings, snapped** (on by default). After you save a frame, the next
+    picture you line up starts at the same size, flip and background settings, already snapped onto its own frame's
+    outline. All frames of one move then share one scale and each sits where its original does, so the animation
+    stands still in the game.
   **Save as the HD picture** cuts out exactly the frame, at 6× the original, and saves it like a replacement. What lies
   outside the frame is shown dimmed and is not saved.
 - **Undo** puts the original back.

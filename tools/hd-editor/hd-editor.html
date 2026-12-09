@@ -667,12 +667,82 @@ async function startLineup(name, file) {
   const FW = one.width * S.scale, FH = one.height * S.scale;
   L = { name, entry, one, now, FW, FH, src, file: file.name, flip: false, clear: false, tolerance: 40, keepShape: false,
         showOriginal: true, opacity: 0.6, ox: 0, oy: 0, s: 1 };
-  prepare(); fit();
+  // The frames of one move are lined up alike: the next starts at the size and with the settings the last was saved
+  // with, snapped onto its own original's outline.
+  let note = null;
+  if (LAST && LAST.carry) {
+    Object.assign(L, { flip: LAST.flip, clear: LAST.clear, tolerance: LAST.tolerance, keepShape: LAST.keepShape, opacity: LAST.opacity });
+    prepare();
+    L.s = LAST.s;
+    note = snap()
+      ? { kind: "good", text: `Size ${+(L.s * 100).toFixed(2)}% and settings from your last frame, snapped onto this frame's outline. Check it, then save.` }
+      : { kind: "warn", text: "Size and settings from your last frame, but nothing to snap: your picture or the original shows nothing solid." };
+  } else {
+    prepare(); fit();
+  }
   for (const id of ["rooms-view", "sprites-view"]) $(id).classList.add("hidden");
   $("lineup-view").classList.remove("hidden");
   $("lineup-name").textContent = `Lining up ${file.name} over ${name}`;
-  lineupPanel();
+  lineupPanel(note);
   drawStage();
+}
+/** The size and settings the last frame was saved with, for the next (startLineup); carried while "carry" is ticked. */
+let LAST = null;
+
+/** Where the solid pixels of a picture lie: its alpha, and the box around them; null where none are. */
+function solidOf(c) {
+  const w = c.width, h = c.height, d = c.getContext("2d").getImageData(0, 0, w, h).data;
+  const solid = new Uint8Array(w * h);
+  let l = w, t = h, r = -1, b = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (d[(y * w + x) * 4 + 3] < 128) continue;
+    solid[y * w + x] = 1;
+    if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y;
+  }
+  return r < 0 ? null : { solid, w, h, l, t, r: r + 1, b: b + 1 };
+}
+/**
+ * Moves your picture, at its size, onto the original's outline: its solid part's bottom middle (the feet) on the
+ * original's, then the place within a few pixels of that where the two outlines overlap most. Each frame lined up so
+ * lies where its original does, and a move's frames follow one another as the originals do. False where there is no
+ * outline to go by.
+ */
+function snap() {
+  const art = solidOf(L.img), orig = solidOf(L.one);
+  if (!art || !orig) return false;
+  const S6 = S.scale;
+  // The original's outline in the frame's pixels, and its box.
+  const oL = orig.l * S6, oR = orig.r * S6, oB = orig.b * S6;
+  let ox = (oL + oR) / 2 - (art.l + art.r) / 2 * L.s, oy = oB - art.b * L.s;
+  // How much of the two outlines overlap (shared over either), sampled at every frame pixel's middle.
+  const step = Math.max(1, Math.ceil(Math.sqrt(L.FW * L.FH / 60000)));
+  const score = (x0, y0) => {
+    let both = 0, either = 0;
+    for (let y = 0; y < L.FH; y += step) for (let x = 0; x < L.FW; x += step) {
+      const o = orig.solid[Math.floor(y / S6) * orig.w + Math.floor(x / S6)];
+      const sx = Math.floor((x + 0.5 - x0) / L.s), sy = Math.floor((y + 0.5 - y0) / L.s);
+      const a = sx >= 0 && sy >= 0 && sx < art.w && sy < art.h ? art.solid[sy * art.w + sx] : 0;
+      if (o && a) both++;
+      if (o || a) either++;
+    }
+    return either ? both / either : 0;
+  };
+  const reach = Math.max(2, Math.round(L.FH * 0.06));
+  let best = { x: ox, y: oy, v: score(ox, oy), d: 0 };
+  for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
+    if (!dx && !dy) continue;
+    const v = score(ox + dx, oy + dy), d = dx * dx + dy * dy;
+    if (v > best.v + 1e-9 || (Math.abs(v - best.v) <= 1e-9 && d < best.d)) best = { x: ox + dx, y: oy + dy, v, d };
+  }
+  L.ox = best.x; L.oy = best.y; L.overlap = best.v; L.lastSnap = `${L.ox},${L.oy},${L.s}`;
+  return true;
+}
+/** Sizes your picture so its solid part is as tall as the original's, then snaps it onto the original's outline. */
+function sizeAndSnap() {
+  const art = solidOf(L.img), orig = solidOf(L.one);
+  if (!art || !orig) return false;
+  L.s = (orig.b - orig.t) * S.scale / (art.b - art.t);
+  return snap();
 }
 /** Your picture as it is laid on: turned left to right if asked, its background made see-through if asked. */
 function prepare() {
@@ -759,7 +829,13 @@ function lineupPanel(result) {
         <input type="number" id="lu-y" step="any" style="width:80px" title="Top, in the HD picture's pixels">
         <button id="lu-l">←</button><button id="lu-u">↑</button><button id="lu-d">↓</button><button id="lu-r">→</button>
       </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button id="lu-snap" title="Keep the size; move it so its outline lands on the original's, feet first">Snap into place</button>
+        <button id="lu-sizesnap" title="Make it as tall as the original, then snap it into place">Size and snap to the original</button>
+      </div>
+      <div class="meta" id="lu-overlap"></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><button id="lu-fit">Fit in the frame</button><button id="lu-flip">Flip left ↔ right</button></div>
+      <label class="chk"><input type="checkbox" id="lu-carry"> Next frame: start with this size and settings, snapped</label>
       <label class="chk"><input type="checkbox" id="lu-orig"> Show the original underneath</label>
       <label class="chk"><input type="checkbox" id="lu-clear"> Make the background see-through (the colour at its corners)</label>
       <label class="chk" id="lu-tol-row">Background tolerance <input type="range" id="lu-tol" min="0" max="160"> <span id="lu-tol-n"></span></label>
@@ -774,6 +850,7 @@ function lineupPanel(result) {
     $("lu-x").value = +L.ox.toFixed(2); $("lu-y").value = +L.oy.toFixed(2);
     $("lu-orig").checked = L.showOriginal; $("lu-clear").checked = L.clear; $("lu-keep").checked = L.keepShape;
     $("lu-tol").value = L.tolerance; $("lu-tol-n").textContent = L.tolerance; $("lu-tol-row").classList.toggle("hidden", !L.clear);
+    $("lu-overlap").textContent = L.overlap !== undefined && L.lastSnap === `${L.ox},${L.oy},${L.s}` ? `Outlines overlap ${Math.round(L.overlap * 100)}%` : "";
   };
   L.changed = () => { sync(); drawStage(); };
   sync();
@@ -789,6 +866,11 @@ function lineupPanel(result) {
   $("lu-y").onchange = e => { L.oy = +e.target.value || 0; L.changed(); };
   for (const [id, dx, dy] of [["lu-l", -1, 0], ["lu-r", 1, 0], ["lu-u", 0, -1], ["lu-d", 0, 1]]) $(id).onclick = () => { L.ox += dx; L.oy += dy; L.changed(); };
   $("lu-fit").onclick = () => { fit(); L.changed(); };
+  const snapped = ok => { if (!ok) showMessage("warn", "Nothing to snap to: your picture or the original shows nothing solid. Make its background see-through first."); L.changed(); };
+  $("lu-snap").onclick = () => snapped(snap());
+  $("lu-sizesnap").onclick = () => snapped(sizeAndSnap());
+  $("lu-carry").checked = LAST ? LAST.carry : true;
+  $("lu-carry").onchange = e => { if (LAST) LAST.carry = e.target.checked; L.carry = e.target.checked; };
   $("lu-flip").onclick = () => { L.flip = !L.flip; L.ox = L.FW - L.ox - L.img.width * L.s; prepare(); L.changed(); };
   $("lu-orig").onchange = e => { L.showOriginal = e.target.checked; L.changed(); };
   $("lu-clear").onchange = e => { L.clear = e.target.checked; prepare(); L.changed(); };
@@ -800,14 +882,19 @@ function lineupPanel(result) {
   if (result) showMessage(result.kind, result.text);
 }
 async function saveLineup() {
-  const r = lineupResult(), notes = [];
-  if (hasClear(L.one) && !hasClear(r)) notes.push("warning: nothing in it is see-through, but the original has see-through pixels, so it will draw a box around itself in the game. Tick \"Make the background see-through\" or \"Keep the original's shape\"");
-  status(`Writing ${L.name}…`);
-  await commit(L.name, r);
-  L.now = (await picture(L.name, true)) || L.now;
-  lineupPanel({ kind: notes.length ? "warn" : "good", text: `Saved ${L.FW}×${L.FH}. Restart the game to see it.${notes.length ? " " + notes.join(" ") : ""}` });
+  // The line-up being saved, kept: the stage may be closed, or another opened, while the files are written.
+  const l = L, r = lineupResult(), notes = [];
+  if (hasClear(l.one) && !hasClear(r)) notes.push("warning: nothing in it is see-through, but the original has see-through pixels, so it will draw a box around itself in the game. Tick \"Make the background see-through\" or \"Keep the original's shape\"");
+  LAST = { s: l.s, flip: l.flip, clear: l.clear, tolerance: l.tolerance, keepShape: l.keepShape, opacity: l.opacity,
+           carry: $("lu-carry") ? $("lu-carry").checked : true };
+  status(`Writing ${l.name}…`);
+  await commit(l.name, r);
+  status(`Saved ${l.name} · ${S.edits.size} of your edits`);
+  if (L !== l) return r;
+  l.now = (await picture(l.name, true)) || l.now;
+  if (L !== l) return r;
+  lineupPanel({ kind: notes.length ? "warn" : "good", text: `Saved ${l.FW}×${l.FH}. Restart the game to see it.${notes.length ? " " + notes.join(" ") : ""}` });
   drawStage();
-  status(`Saved ${L.name} · ${S.edits.size} of your edits`);
   return r;
 }
 function closeLineup(reselect = true) {
@@ -1107,7 +1194,7 @@ $("export-room").onclick = exportRoom;
 $("chop-room").onclick = () => { $("chop-in").value = ""; $("chop-in").click(); };
 $("chop-in").addEventListener("change", e => { const f = e.target.files[0]; if (f) loadPainted(f); });
 $("reapply").onclick = reapply;
-window.hdEditor = { startLineup, saveLineup, closeLineup, lineup: () => L, openRoot, openRoom, select, replace, revert, reapply, loadPainted, chop, undoChop, exportRoom, picture, state: S, turnFromFile, turnToFile, showTab, openFolder };
+window.hdEditor = { snap: () => snap(), sizeAndSnap: () => sizeAndSnap(), forgetLast: () => { LAST = null; }, startLineup, saveLineup, closeLineup, lineup: () => L, openRoot, openRoom, select, replace, revert, reapply, loadPainted, chop, undoChop, exportRoom, picture, state: S, turnFromFile, turnToFile, showTab, openFolder };
 </script>
 </body>
 </html>
