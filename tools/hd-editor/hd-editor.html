@@ -416,8 +416,11 @@ async function openRoom(room) {
 async function drawRoom() {
   const R = S.room; if (!R) return;
   const z = +$("zoom").value || 1, t = R.size * z, hd = $("show-hd").checked;
-  const canvas = $("room"), g = canvas.getContext("2d");
-  canvas.width = R.cols * t; canvas.height = R.rows * t;
+  // The room is drawn once into a picture of its own; what lies over it (a painting being lined up, outlines) is put on
+  // it again each time that moves, without drawing the room again.
+  const canvas = S.base && S.base.width === R.cols * t && S.base.height === R.rows * t ? S.base : (S.base = canvasOf(R.cols * t, R.rows * t));
+  const g = canvas.getContext("2d");
+  g.clearRect(0, 0, canvas.width, canvas.height);
   g.fillStyle = R.layout.backdrop || "#000"; g.fillRect(0, 0, canvas.width, canvas.height);
   g.imageSmoothingQuality = "high";
   // A picture is drawn at its own size in the room's pixels: an HD copy smoothed down, a 1x picture kept sharp.
@@ -441,16 +444,30 @@ async function drawRoom() {
     const n = R.cell(c, r), p = n && pics.get(n);
     if (p) put(p[0], p[1], c * t, r * t);
   }
-  if (S.painted && S.painted.room === R.path && S.painted.opacity > 0) {
-    g.globalAlpha = S.painted.opacity; g.imageSmoothingEnabled = true;
-    g.drawImage(S.painted.canvas, 0, 0, canvas.width, canvas.height);
-    g.globalAlpha = 1;
-  }
   if ($("show-grid").checked) {
     g.strokeStyle = "rgba(255,255,255,.12)"; g.lineWidth = 1; g.beginPath();
     for (let c = 0; c <= R.cols; c++) { g.moveTo(c * t + .5, 0); g.lineTo(c * t + .5, canvas.height); }
     for (let r = 0; r <= R.rows; r++) { g.moveTo(0, r * t + .5); g.lineTo(canvas.width, r * t + .5); }
     g.stroke();
+  }
+  compose();
+}
+/** Puts the room drawn on screen, and over it the painting being lined up and the outlines. */
+function compose() {
+  const R = S.room; if (!R || !S.base) return;
+  const z = +$("zoom").value || 1, t = R.size * z;
+  const canvas = $("room"), g = canvas.getContext("2d");
+  if (canvas.width !== S.base.width || canvas.height !== S.base.height) { canvas.width = S.base.width; canvas.height = S.base.height; }
+  g.globalAlpha = 1; g.imageSmoothingEnabled = false;
+  g.drawImage(S.base, 0, 0);
+  const P = S.painted;
+  if (P && P.room === R.path && P.opacity > 0) {
+    g.globalAlpha = P.opacity; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    g.drawImage(P.canvas, P.ox * z, P.oy * z, P.canvas.width / P.k * P.s * z, P.canvas.height / P.k * P.s * z);
+    g.globalAlpha = 1;
+    g.setLineDash([6, 4]); g.lineWidth = 1; g.strokeStyle = "#ffd84f";
+    g.strokeRect(P.ox * z + .5, P.oy * z + .5, P.canvas.width / P.k * P.s * z, P.canvas.height / P.k * P.s * z);
+    g.setLineDash([]);
   }
   // The tiles a chop found painted unlike the place it took their picture from, outlined orange.
   if (R.conflicts?.size) {
@@ -482,8 +499,37 @@ $("room").addEventListener("mousemove", ev => {
   const { c, r } = cellAt(ev), n = S.room.cell(c, r);
   $("hover").textContent = `(${c}, ${r}) ${n ?? "empty"}`;
 });
+// Dragging the painting being lined up, while it is shown and dragging is on.
+const lining = () => S.painted && S.room && S.painted.room === S.room.path && S.painted.drag && $("chop") !== null;
+let dragFrom = null, dragged = false;
+$("room").addEventListener("pointerdown", ev => {
+  if (!lining()) return;
+  dragFrom = { x: ev.clientX, y: ev.clientY, ox: S.painted.ox, oy: S.painted.oy }; dragged = false;
+  $("room").setPointerCapture(ev.pointerId);
+});
+$("room").addEventListener("pointermove", ev => {
+  if (!dragFrom) return;
+  const canvas = $("room"), rect = canvas.getBoundingClientRect(), z = +$("zoom").value || 1;
+  const per = canvas.width / rect.width / z;
+  S.painted.ox = dragFrom.ox + (ev.clientX - dragFrom.x) * per;
+  S.painted.oy = dragFrom.oy + (ev.clientY - dragFrom.y) * per;
+  if (!ev.altKey) { S.painted.ox = Math.round(S.painted.ox); S.painted.oy = Math.round(S.painted.oy); }
+  dragged = dragged || Math.abs(ev.clientX - dragFrom.x) + Math.abs(ev.clientY - dragFrom.y) > 2;
+  S.painted.changed?.();
+});
+$("room").addEventListener("pointerup", () => { dragFrom = null; });
+document.addEventListener("keydown", ev => {
+  if (!S.painted || !S.room || S.painted.room !== S.room.path || $("chop") === null) return;
+  if (ev.target.matches?.("input[type=number], input[type=text]")) return;
+  const step = ev.shiftKey ? S.room.size : ev.altKey ? 1 / S.scale : 1;
+  const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
+  if (!move) return;
+  ev.preventDefault();
+  S.painted.ox += move[0]; S.painted.oy += move[1]; S.painted.changed?.();
+});
 $("room").addEventListener("click", ev => {
   if (!S.room) return;
+  if (lining()) { dragged = false; return; }
   const { c, r } = cellAt(ev), n = S.room.cell(c, r);
   if (n) select(n, `tile (${c}, ${r}) of this room`);
   else if (currentBackground() && $("show-bg").checked) select(currentBackground().name, "the room's background");
@@ -594,7 +640,7 @@ async function select(name, where) {
   drop.ondragleave = () => drop.classList.remove("over");
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) replace(name, f); };
   if (message) showMessage(message.kind, message.text);
-  if (S.tab === "rooms") drawRoom();
+  if (S.tab === "rooms") compose();
 }
 $("file-in").addEventListener("change", e => { const f = e.target.files[0]; if (f && S.selected) replace(S.selected, f); });
 
@@ -644,23 +690,37 @@ async function loadPainted(file) {
   let canvas;
   try { canvas = await readCanvas(file); }
   catch { return showPanelMessage("bad", "That file is not a picture the browser can read (a very large room may be too big for it)."); }
-  const w = R.cols * R.size, h = R.rows * R.size, kx = canvas.width / w, ky = canvas.height / h;
-  if (Math.abs(kx - ky) > 0.01 * kx) {
-    return showPanelMessage("bad", `Your picture is ${canvas.width}×${canvas.height}, but this room is ${w}×${h} pixels (${R.cols}×${R.rows} tiles), so its shape is different. Start from "Save room to paint" for this room.`);
-  }
-  S.painted = { room: R.path, canvas, kx, ky, opacity: 0.5, file: file.name };
+  const w = R.cols * R.size, h = R.rows * R.size, k = canvas.width / w;
+  // Placed over the room as wide as it, at its top left; moved and sized from there (P.ox, P.oy in the room's pixels,
+  // P.s times that width). The painting has P.k of its pixels to one of the room's at size 1.
+  S.painted = { room: R.path, canvas, k, s: 1, ox: 0, oy: 0, opacity: 0.5, file: file.name, drag: true };
   S.selected = null;
-  showChopPanel();
+  showChopPanel(Math.abs(canvas.height / k - h) > 0.5
+    ? { kind: "warn", text: `Your picture is ${canvas.width}×${canvas.height}, a different shape from this room (${w}×${h} pixels). It is laid over the room as wide as it: move and size it until it lines up.` }
+    : null);
   drawRoom();
 }
+/** How many of the painting's pixels lie on one of the room's, as it is now sized. */
+const pixelsPerRoomPixel = P => P.k / P.s;
+/** Whether the painting lies on the room pixel for pixel at the HD scale, so its tiles are cut exactly, unresampled. */
+const liesExactly = P => Math.abs(pixelsPerRoomPixel(P) - S.scale) < 1e-6 && Number.isInteger(Math.round(P.ox * S.scale * 1e6) / 1e6) && Number.isInteger(Math.round(P.oy * S.scale * 1e6) / 1e6);
 function showChopPanel(result) {
   const P = S.painted, R = S.room, d = $("detail");
-  const exact = Number.isInteger(P.kx) && P.kx === S.scale;
   d.innerHTML = `
     <h2>Painted room: ${esc(P.file)}</h2>
-    <div class="meta">${P.canvas.width}×${P.canvas.height} = ${(+P.kx.toFixed(3))}× this room${exact ? "" : ` · each tile will be resized to ${S.scale}×`}</div>
+    <div class="meta" id="fit-info"></div>
     <div class="actions">
-      <label class="chk">Show it over the room <input type="range" id="op" min="0" max="100" value="${Math.round(P.opacity * 100)}"></label>
+      <label class="chk">Opacity <input type="range" id="op" min="0" max="100" value="${Math.round(P.opacity * 100)}"> <span id="op-n"></span></label>
+      <label class="chk">Size <input type="range" id="sz" min="25" max="400" step="0.1" value="${(P.s * 100).toFixed(1)}">
+        <input type="number" id="sz-n" min="1" max="1000" step="0.1" style="width:96px"> %</label>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <span class="chk">Position</span>
+        <input type="number" id="ox" step="any" style="width:78px" title="Left, in the room's pixels">
+        <input type="number" id="oy" step="any" style="width:78px" title="Top, in the room's pixels">
+        <button id="nl" title="Left (arrow key)">←</button><button id="nu" title="Up">↑</button><button id="nd" title="Down">↓</button><button id="nr" title="Right">→</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="drag" ${P.drag ? "checked" : ""}> Drag on the room to move it (arrow keys: 1 pixel, Shift: 1 tile, Alt: 1/${S.scale})</label>
+      <button id="fit">Reset: fit to the room</button>
       <label class="chk"><input type="checkbox" id="keep" checked> Keep each tile's shape (its see-through pixels stay as they are; only your colours are taken)</label>
       <label class="chk"><input type="checkbox" id="only-changed" checked> Only tiles I changed</label>
       <button id="chop" class="primary">Chop into tiles</button>
@@ -669,7 +729,27 @@ function showChopPanel(result) {
     </div>
     <div id="msg" class="msg hidden"></div>
     <p class="meta">A tile used in several places gets one picture: the first place you painted it (reading left to right, top to bottom). Places painted differently are outlined orange.</p>`;
-  $("op").oninput = e => { P.opacity = e.target.value / 100; drawRoom(); };
+  const sync = () => {
+    $("op-n").textContent = Math.round(P.opacity * 100) + "%";
+    $("sz").value = (P.s * 100).toFixed(1); $("sz-n").value = +(P.s * 100).toFixed(2);
+    $("ox").value = +P.ox.toFixed(3); $("oy").value = +P.oy.toFixed(3);
+    const k = pixelsPerRoomPixel(P);
+    $("fit-info").textContent = `${P.canvas.width}×${P.canvas.height} · now ${+k.toFixed(3)}× this room` +
+      (liesExactly(P) ? " · lines up pixel for pixel" : ` · each tile will be resized to ${S.scale}×`);
+  };
+  P.changed = () => { sync(); compose(); };
+  sync();
+  $("op").oninput = e => { P.opacity = e.target.value / 100; P.changed(); };
+  // Sized about the middle of what shows of the room, so it grows and shrinks in place.
+  const resize = s => { const cx = P.ox + P.canvas.width / P.k * P.s / 2, cy = P.oy + P.canvas.height / P.k * P.s / 2;
+    P.s = Math.max(0.01, s); P.ox = cx - P.canvas.width / P.k * P.s / 2; P.oy = cy - P.canvas.height / P.k * P.s / 2; P.changed(); };
+  $("sz").oninput = e => resize(e.target.value / 100);
+  $("sz-n").onchange = e => resize((+e.target.value || 100) / 100);
+  $("ox").onchange = e => { P.ox = +e.target.value || 0; P.changed(); };
+  $("oy").onchange = e => { P.oy = +e.target.value || 0; P.changed(); };
+  for (const [id, dx, dy] of [["nl", -1, 0], ["nr", 1, 0], ["nu", 0, -1], ["nd", 0, 1]]) $(id).onclick = () => { P.ox += dx; P.oy += dy; P.changed(); };
+  $("drag").onchange = e => { P.drag = e.target.checked; };
+  $("fit").onclick = () => { P.s = 1; P.ox = 0; P.oy = 0; P.changed(); };
   $("chop").onclick = () => chop({ keepShapes: $("keep").checked, onlyChanged: $("only-changed").checked });
   $("chop-undo").onclick = undoChop;
   $("chop-cancel").onclick = () => { S.painted = null; $("detail").innerHTML = `<p class="meta">Click a tile or a picture to see it here.</p>`; drawRoom(); };
@@ -690,10 +770,10 @@ function samePixels(a, b) {
  * Whether the painting, at a scale other than the HD copies', shows the tile at (c, r) other than it now looks: compared
  * at the painting's own size, as on average more than resampling alone would make of it.
  */
-function paintedOver(P, c, r, size, base, now) {
-  const w = Math.max(1, Math.round(base.width * P.kx)), h = Math.max(1, Math.round(base.height * P.ky));
+function paintedOver(P, sx, sy, k, base, now) {
+  const w = Math.max(1, Math.round(base.width * k)), h = Math.max(1, Math.round(base.height * k));
   const mine = canvasOf(w, h), theirs = canvasOf(w, h), g = theirs.getContext("2d");
-  mine.getContext("2d").drawImage(P.canvas, c * size * P.kx, r * size * P.ky, w, h, 0, 0, w, h);
+  mine.getContext("2d").drawImage(P.canvas, sx, sy, base.width * k, base.height * k, 0, 0, w, h);
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
   g.drawImage(now, 0, 0, w, h);
   const a = mine.getContext("2d").getImageData(0, 0, w, h).data, b = g.getImageData(0, 0, w, h).data;
@@ -714,12 +794,15 @@ async function chop({ keepShapes = true, onlyChanged = true } = {}) {
     const base = await picture(name, false); if (!base) continue;
     const now = (await picture(name, true)) || enlarge(base, S.scale, false);
     const piece = canvasOf(base.width * S.scale, base.height * S.scale), g = piece.getContext("2d");
-    g.imageSmoothingEnabled = !(P.kx === S.scale); g.imageSmoothingQuality = "high";
-    g.drawImage(P.canvas, c * R.size * P.kx, r * R.size * P.ky, base.width * P.kx, base.height * P.ky, 0, 0, piece.width, piece.height);
+    // Where the tile lies in the painting; a tile the painting does not wholly cover is left as it is.
+    const k = pixelsPerRoomPixel(P), sx = (c * R.size - P.ox) * k, sy = (r * R.size - P.oy) * k, sw = base.width * k, sh = base.height * k;
+    if (sx < -1e-6 || sy < -1e-6 || sx + sw > P.canvas.width + 1e-6 || sy + sh > P.canvas.height + 1e-6) continue;
+    g.imageSmoothingEnabled = !liesExactly(P); g.imageSmoothingQuality = "high";
+    g.drawImage(P.canvas, sx, sy, sw, sh, 0, 0, piece.width, piece.height);
     if (keepShapes) { g.globalCompositeOperation = "destination-in"; g.imageSmoothingEnabled = false; g.drawImage(now, 0, 0, piece.width, piece.height); }
-    const changed = P.kx === S.scale
+    const changed = liesExactly(P)
       ? !samePixels(piece, now.width === piece.width ? now : enlarge(base, S.scale, false))
-      : paintedOver(P, c, r, R.size, base, now);
+      : paintedOver(P, sx, sy, k, base, now);
     if (!groups.has(entry.id)) groups.set(entry.id, []);
     groups.get(entry.id).push({ name, c, r, piece, changed, file: turnToFile(piece, entry.turn) });
   }

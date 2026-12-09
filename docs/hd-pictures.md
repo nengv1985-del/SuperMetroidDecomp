@@ -68,7 +68,14 @@ browser. Open it in **Chrome or Edge** on a computer and click **Open game folde
   1. Open a room and click **Save room to paint**. This saves the room's tiles as one picture at 6×, with the gaps
      see-through and no background.
   2. Paint over it in your image editor. A separate layer is easiest. Keep the image the same size.
-  3. Click **Chop painted room…** and load your picture. It shows over the room so you can check that it lines up.
+  3. Click **Chop painted room…** and load your picture. It shows over the room so you can line it up:
+     - **Opacity:** see through it.
+     - **Size:** a slider or an exact percent. It grows and shrinks from the middle.
+     - **Position:** typed in the room's pixels, nudged with the arrow buttons, or by dragging it on the room. The arrow
+       keys move it 1 pixel, Shift+arrow one tile, and Alt+arrow 1/6 of a pixel.
+     - **Reset** fits it back to the room.
+     The panel says when it lines up pixel for pixel. Otherwise each tile is resized to fit. Tiles the painting doesn't
+     fully cover are left alone.
   4. Click **Chop into tiles**. Each tile you changed is cut out and saved as that tile's HD picture.
   - **Keep each tile's shape** (on by default) takes only your colours and leaves each tile's see-through pixels as
     they were. Then background you painted into the gaps doesn't end up inside the tiles.
