@@ -103,7 +103,8 @@
           <label class="chk"><input type="checkbox" id="show-hd" checked> Show HD</label>
           <label class="chk"><input type="checkbox" id="show-grid"> Grid</label>
           <label class="chk"><input type="checkbox" id="show-bg" checked> Background <select id="bg-pick"></select></label>
-          <button id="export-room" disabled title="Save the whole room as one picture at HD size, to paint over as a reference">Save room picture</button>
+          <button id="export-room" disabled title="Save the room's tiles as one picture at HD size, with no background, to paint over">Save room to paint</button>
+          <button id="chop-room" disabled title="Load your painted room picture, line it up over the room, and cut it into tiles">Chop painted room…</button>
           <span id="hover" class="meta"></span>
         </div>
         <div id="room-wrap"><canvas id="room" width="0" height="0"></canvas></div>
@@ -117,6 +118,7 @@
   </main>
 </div>
 <input type="file" id="file-in" accept="image/png,image/*" class="hidden">
+<input type="file" id="chop-in" accept="image/png,image/*" class="hidden">
 <script>
 "use strict";
 // ---------------------------------------------------------------------------------------------------------------
@@ -404,7 +406,8 @@ async function openRoom(room) {
     zoom.insertAdjacentHTML("beforeend", `<option value="${z}">${z}×</option>`);
   }
   zoom.value = [...zoom.options].some(o => +o.value === keep) ? keep : zoom.options[zoom.options.length - 1]?.value;
-  $("export-room").disabled = false;
+  $("export-room").disabled = false; $("chop-room").disabled = false;
+  S.painted = null; S.room.conflicts = new Set();
   renderList();
   await drawRoom();
   status(`${room.path} · ${names.size} different tile pictures · ${found.length ? found.length + " background" + (found.length > 1 ? "s" : "") : "no background"}`
@@ -438,11 +441,21 @@ async function drawRoom() {
     const n = R.cell(c, r), p = n && pics.get(n);
     if (p) put(p[0], p[1], c * t, r * t);
   }
+  if (S.painted && S.painted.room === R.path && S.painted.opacity > 0) {
+    g.globalAlpha = S.painted.opacity; g.imageSmoothingEnabled = true;
+    g.drawImage(S.painted.canvas, 0, 0, canvas.width, canvas.height);
+    g.globalAlpha = 1;
+  }
   if ($("show-grid").checked) {
     g.strokeStyle = "rgba(255,255,255,.12)"; g.lineWidth = 1; g.beginPath();
     for (let c = 0; c <= R.cols; c++) { g.moveTo(c * t + .5, 0); g.lineTo(c * t + .5, canvas.height); }
     for (let r = 0; r <= R.rows; r++) { g.moveTo(0, r * t + .5); g.lineTo(canvas.width, r * t + .5); }
     g.stroke();
+  }
+  // The tiles a chop found painted unlike the place it took their picture from, outlined orange.
+  if (R.conflicts?.size) {
+    g.lineWidth = Math.max(2, z); g.strokeStyle = "#ff9f1a";
+    for (const key of R.conflicts) { const [c, r] = key.split(",").map(Number); g.strokeRect(c * t + 1, r * t + 1, t - 2, t - 2); }
   }
   // Every tile that shows the selected picture's file, outlined.
   const sel = S.selected && S.names.get(S.selected);
@@ -484,14 +497,14 @@ async function exportRoom() {
   g.imageSmoothingEnabled = false;
   for (let r = 0; r < R.rows; r++) for (let col = 0; col < R.cols; col++) {
     const n = R.cell(col, r); if (!n) continue;
-    const p = (await picture(n, true)) || (await picture(n, false));
-    if (p) g.drawImage(p, col * R.size * k, r * R.size * k, R.size * k, R.size * k);
+    const base = await picture(n, false), p = (await picture(n, true)) || base;
+    if (p && base) g.drawImage(p, col * R.size * k, r * R.size * k, base.width * k, base.height * k);
   }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(await pngBlob(c));
   a.download = `${R.area}_${R.level}_in_${R.graphics}_${k}x.png`;
   a.click();
-  status(`Saved ${a.download}: a reference to paint over. Replace tiles one by one by clicking them.`);
+  status(`Saved ${a.download}. Paint over it (keep the see-through gaps), then use "Chop painted room…".`);
 }
 
 // --- sprites -------------------------------------------------------------------------------------------------------
@@ -603,14 +616,7 @@ async function replace(name, file, { quiet } = {}) {
   }
   if (hasClear(one) && !hasClear(mine)) notes.push("warning: your picture has no transparent pixels, but the original does, so it will draw a box around itself in the game");
   status(`Writing ${name}…`);
-  const named = await pngBlob(mine);
-  await writeAt(await myHd(true), name, named);
-  await writeAt(S.assets, hdPath(entry.id), await pngBlob(turnToFile(mine, entry.turn)));
-  const others = (S.byId.get(entry.id) || []).filter(t => t !== name && S.edits.has(t));
-  for (const t of others) { await removeAt(await myHd(true), t); S.edits.delete(t); }
-  S.edits.add(name);
-  forget(entry.id);
-  $("reapply").disabled = false;
+  await commit(name, mine);
   if (!quiet) {
     await select(name, null);
     showMessage(notes.some(n => n.startsWith("warning")) ? "warn" : "good", `Saved. Restart the game to see it.${notes.length ? " (" + notes.join("; ") + ")" : ""}`);
@@ -619,6 +625,150 @@ async function replace(name, file, { quiet } = {}) {
   status(`Saved ${name} · ${S.edits.size} of your edits`);
   return true;
 }
+/** Writes <mine>, in the name's orientation, as the HD copy of <name>: into my-hd under the name, and the game's file. */
+async function commit(name, mine) {
+  const entry = S.names.get(name);
+  await writeAt(await myHd(true), name, await pngBlob(mine));
+  await writeAt(S.assets, hdPath(entry.id), await pngBlob(turnToFile(mine, entry.turn)));
+  const others = (S.byId.get(entry.id) || []).filter(t => t !== name && S.edits.has(t));
+  for (const t of others) { await removeAt(await myHd(true), t); S.edits.delete(t); }
+  S.edits.add(name);
+  forget(entry.id);
+  $("reapply").disabled = false;
+}
+
+// --- chopping a painted room -----------------------------------------------------------------------------------------
+/** Loads a picture of the whole room, painted over the one "Save room to paint" saved, to chop into its tiles. */
+async function loadPainted(file) {
+  const R = S.room; if (!R) return;
+  let canvas;
+  try { canvas = await readCanvas(file); }
+  catch { return showPanelMessage("bad", "That file is not a picture the browser can read (a very large room may be too big for it)."); }
+  const w = R.cols * R.size, h = R.rows * R.size, kx = canvas.width / w, ky = canvas.height / h;
+  if (Math.abs(kx - ky) > 0.01 * kx) {
+    return showPanelMessage("bad", `Your picture is ${canvas.width}×${canvas.height}, but this room is ${w}×${h} pixels (${R.cols}×${R.rows} tiles), so its shape is different. Start from "Save room to paint" for this room.`);
+  }
+  S.painted = { room: R.path, canvas, kx, ky, opacity: 0.5, file: file.name };
+  S.selected = null;
+  showChopPanel();
+  drawRoom();
+}
+function showChopPanel(result) {
+  const P = S.painted, R = S.room, d = $("detail");
+  const exact = Number.isInteger(P.kx) && P.kx === S.scale;
+  d.innerHTML = `
+    <h2>Painted room: ${esc(P.file)}</h2>
+    <div class="meta">${P.canvas.width}×${P.canvas.height} = ${(+P.kx.toFixed(3))}× this room${exact ? "" : ` · each tile will be resized to ${S.scale}×`}</div>
+    <div class="actions">
+      <label class="chk">Show it over the room <input type="range" id="op" min="0" max="100" value="${Math.round(P.opacity * 100)}"></label>
+      <label class="chk"><input type="checkbox" id="keep" checked> Keep each tile's shape (its see-through pixels stay as they are; only your colours are taken)</label>
+      <label class="chk"><input type="checkbox" id="only-changed" checked> Only tiles I changed</label>
+      <button id="chop" class="primary">Chop into tiles</button>
+      <button id="chop-undo" ${S.lastChop ? "" : "disabled"}>Undo the last chop</button>
+      <button id="chop-cancel">Close</button>
+    </div>
+    <div id="msg" class="msg hidden"></div>
+    <p class="meta">A tile used in several places gets one picture: the first place you painted it (reading left to right, top to bottom). Places painted differently are outlined orange.</p>`;
+  $("op").oninput = e => { P.opacity = e.target.value / 100; drawRoom(); };
+  $("chop").onclick = () => chop({ keepShapes: $("keep").checked, onlyChanged: $("only-changed").checked });
+  $("chop-undo").onclick = undoChop;
+  $("chop-cancel").onclick = () => { S.painted = null; $("detail").innerHTML = `<p class="meta">Click a tile or a picture to see it here.</p>`; drawRoom(); };
+  if (result) showMessage(result.kind, result.text);
+}
+function showPanelMessage(kind, text) { showMessage(kind, text); }
+/** Whether two pictures show the same, every fully clear pixel alike whatever colour it keeps. */
+function samePixels(a, b) {
+  if (!a || !b || a.width !== b.width || a.height !== b.height) return false;
+  const x = a.getContext("2d").getImageData(0, 0, a.width, a.height).data, y = b.getContext("2d").getImageData(0, 0, b.width, b.height).data;
+  for (let i = 0; i < x.length; i += 4) {
+    if (x[i + 3] === 0 && y[i + 3] === 0) continue;
+    if (Math.abs(x[i] - y[i]) > 2 || Math.abs(x[i + 1] - y[i + 1]) > 2 || Math.abs(x[i + 2] - y[i + 2]) > 2 || Math.abs(x[i + 3] - y[i + 3]) > 2) return false;
+  }
+  return true;
+}
+/**
+ * Whether the painting, at a scale other than the HD copies', shows the tile at (c, r) other than it now looks: compared
+ * at the painting's own size, as on average more than resampling alone would make of it.
+ */
+function paintedOver(P, c, r, size, base, now) {
+  const w = Math.max(1, Math.round(base.width * P.kx)), h = Math.max(1, Math.round(base.height * P.ky));
+  const mine = canvasOf(w, h), theirs = canvasOf(w, h), g = theirs.getContext("2d");
+  mine.getContext("2d").drawImage(P.canvas, c * size * P.kx, r * size * P.ky, w, h, 0, 0, w, h);
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.drawImage(now, 0, 0, w, h);
+  const a = mine.getContext("2d").getImageData(0, 0, w, h).data, b = g.getImageData(0, 0, w, h).data;
+  let sum = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const fa = a[i + 3] / 255, fb = b[i + 3] / 255;
+    sum += Math.abs(a[i] * fa - b[i] * fb) + Math.abs(a[i + 1] * fa - b[i + 1] * fb) + Math.abs(a[i + 2] * fa - b[i + 2] * fb) + Math.abs(a[i + 3] - b[i + 3]);
+  }
+  return sum / (w * h * 4) > 6;
+}
+async function chop({ keepShapes = true, onlyChanged = true } = {}) {
+  const R = S.room, P = S.painted; if (!R || !P) return;
+  status("Chopping…");
+  const groups = new Map();
+  for (let r = 0; r < R.rows; r++) for (let c = 0; c < R.cols; c++) {
+    const name = R.cell(c, r), entry = name && S.names.get(name);
+    if (!entry) continue;
+    const base = await picture(name, false); if (!base) continue;
+    const now = (await picture(name, true)) || enlarge(base, S.scale, false);
+    const piece = canvasOf(base.width * S.scale, base.height * S.scale), g = piece.getContext("2d");
+    g.imageSmoothingEnabled = !(P.kx === S.scale); g.imageSmoothingQuality = "high";
+    g.drawImage(P.canvas, c * R.size * P.kx, r * R.size * P.ky, base.width * P.kx, base.height * P.ky, 0, 0, piece.width, piece.height);
+    if (keepShapes) { g.globalCompositeOperation = "destination-in"; g.imageSmoothingEnabled = false; g.drawImage(now, 0, 0, piece.width, piece.height); }
+    const changed = P.kx === S.scale
+      ? !samePixels(piece, now.width === piece.width ? now : enlarge(base, S.scale, false))
+      : paintedOver(P, c, r, R.size, base, now);
+    if (!groups.has(entry.id)) groups.set(entry.id, []);
+    groups.get(entry.id).push({ name, c, r, piece, changed, file: turnToFile(piece, entry.turn) });
+  }
+  const chosen = [], conflicts = new Set();
+  for (const [id, places] of groups) {
+    const painted = places.filter(p => p.changed);
+    const take = painted[0] ?? (onlyChanged ? null : places[0]);
+    if (!take) continue;
+    chosen.push(take);
+    for (const p of painted) if (p !== take && !samePixels(p.file, take.file)) conflicts.add(`${p.c},${p.r}`);
+  }
+  if (!chosen.length) { showMessage("warn", "Nothing to save: every tile looks as it already does. Paint over the picture from \"Save room to paint\" and load it again."); status("Nothing changed"); return; }
+  // What the chop replaces, to undo it.
+  const before = [];
+  for (const t of chosen) {
+    const id = S.names.get(t.name).id;
+    const twins = (S.byId.get(id) || []).filter(n => S.edits.has(n));
+    const mine = await myHd(true);
+    // Copies of the bytes, not the files: a file read after it is written over can no longer be read.
+    const copy = async f => f && new Blob([await f.arrayBuffer()], { type: "image/png" });
+    before.push({ id, hd: await copy(await fileAt(S.assets, hdPath(id))), edits: await Promise.all(twins.map(async n => [n, await copy(await fileAt(mine, n))])) });
+  }
+  let done = 0;
+  for (const t of chosen) { await commit(t.name, t.piece); status(`Saving tiles… ${++done} of ${chosen.length}`); }
+  S.lastChop = { room: R.path, before, wrote: chosen.map(t => t.name) };
+  R.conflicts = conflicts;
+  await drawRoom();
+  status(`Chopped: ${chosen.length} tiles saved · ${S.edits.size} of your edits`);
+  showChopPanel({ kind: conflicts.size ? "warn" : "good",
+    text: `Saved ${chosen.length} tile pictures. Restart the game to see them.` + (conflicts.size ? ` ${conflicts.size} places were painted differently from where their tile's picture was taken, outlined orange: they now show the same picture as the first place.` : "") });
+  return { saved: chosen.length, conflicts: [...conflicts] };
+}
+async function undoChop() {
+  const U = S.lastChop; if (!U) return;
+  const mine = await myHd(true);
+  for (const name of U.wrote) { await removeAt(mine, name); S.edits.delete(name); }
+  for (const b of U.before) {
+    if (b.hd) await writeAt(S.assets, hdPath(b.id), b.hd); else await removeAt(S.assets, hdPath(b.id));
+    for (const [n, f] of b.edits) if (f) { await writeAt(mine, n, f); S.edits.add(n); }
+    forget(b.id);
+  }
+  S.lastChop = null;
+  if (S.room) S.room.conflicts = new Set();
+  $("reapply").disabled = S.edits.size === 0;
+  await drawRoom();
+  if (S.painted) showChopPanel({ kind: "good", text: `Undone: ${U.wrote.length} tile pictures are back as they were.` });
+  status(`Undid the last chop · ${S.edits.size} of your edits`);
+}
+
 /** The original back: the 1x picture enlarged as the extractor makes it, and the edit taken out of my-hd. */
 async function revert(name) {
   const entry = S.names.get(name);
@@ -654,8 +804,10 @@ for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => sho
 $("filter").oninput = renderList;
 for (const id of ["zoom", "show-hd", "show-grid", "show-bg", "bg-pick"]) $(id).onchange = drawRoom;
 $("export-room").onclick = exportRoom;
+$("chop-room").onclick = () => { $("chop-in").value = ""; $("chop-in").click(); };
+$("chop-in").addEventListener("change", e => { const f = e.target.files[0]; if (f) loadPainted(f); });
 $("reapply").onclick = reapply;
-window.hdEditor = { openRoot, openRoom, select, replace, revert, reapply, picture, state: S, turnFromFile, turnToFile, showTab, openFolder };
+window.hdEditor = { openRoot, openRoom, select, replace, revert, reapply, loadPainted, chop, undoChop, exportRoom, picture, state: S, turnFromFile, turnToFile, showTab, openFolder };
 </script>
 </body>
 </html>

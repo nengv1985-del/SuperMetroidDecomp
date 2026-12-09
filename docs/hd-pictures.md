@@ -64,6 +64,18 @@ browser. Open it in **Chrome or Edge** on a computer and click **Open game folde
   your copy, as you painted it, in `my-hd/<name>.png` next to `assets`.
 - **Undo** puts the original back.
 - **Re-apply my edits** copies everything in `my-hd` back into `assets/hd/` after the game has made its assets again.
+- **Painting a whole room at once:**
+  1. Open a room and click **Save room to paint**. This saves the room's tiles as one picture at 6×, with the gaps
+     see-through and no background.
+  2. Paint over it in your image editor. A separate layer is easiest. Keep the image the same size.
+  3. Click **Chop painted room…** and load your picture. It shows over the room so you can check that it lines up.
+  4. Click **Chop into tiles**. Each tile you changed is cut out and saved as that tile's HD picture.
+  - **Keep each tile's shape** (on by default) takes only your colours and leaves each tile's see-through pixels as
+    they were. Then background you painted into the gaps doesn't end up inside the tiles.
+  - A tile used in several places gets one picture: the first place you painted it, reading left to right and top to
+    bottom. Places painted differently from that one are outlined orange.
+  - A picture at another size of the same shape (3×, say) is also cut, and each tile is resized to 6×.
+  - **Undo the last chop** puts back every tile the chop changed.
 
 The editor draws a room's tiles and its level background. It does not draw enemies, doors or the backgrounds of
 rooms that have their own picture behind them. Find those under **Characters & pictures**.
