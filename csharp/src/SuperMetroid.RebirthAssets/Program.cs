@@ -15,7 +15,9 @@ namespace SuperMetroid.RebirthAssets;
 /// Usage: <c>SuperMetroidRebirthAssets --version</c> prints the version of the extractor, which tells the assets it
 /// makes from another build's. <c>SuperMetroidRebirthAssets &lt;rom&gt; &lt;assets folder&gt;</c> makes the assets
 /// into the folder, printing each report of its progress as one line of JSON (the fields of
-/// <see cref="RebirthAssetsProgress"/>). The ROM is read and never changed.
+/// <see cref="RebirthAssetsProgress"/>). The ROM is read and never changed. An argument <c>--scale=N</c>, anywhere,
+/// makes the high-detail copy of every picture, in the folder <c>hd</c> of the assets, N times larger
+/// (<see cref="AssetExtraction.Engine.RebirthAssets.DefaultDetailScale"/> where none is given; 1 makes none).
 /// </para>
 /// <para>
 /// The game that runs it holds its input open: when that closes, because the game went away, the making is given up
@@ -31,6 +33,9 @@ internal static partial class Program
     /// <summary>Keeps Windows from putting up a dialog over an unhandled failure: the failure is printed and returned.</summary>
     [LibraryImport("kernel32.dll")]
     private static partial uint SetErrorMode(uint errorMode);
+
+    /// <summary>The argument that names how many times larger the high-detail copies are made, the number after it.</summary>
+    private const string ScaleArgument = "--scale=";
 
     /// <summary>The exit code that says the file given is not the supported ROM.</summary>
     private const int NotTheRom = 4;
@@ -48,14 +53,32 @@ internal static partial class Program
                 return 0;
             }
 
-            if (args.Length != 2)
+            int detailScale = AssetExtraction.Engine.RebirthAssets.DefaultDetailScale;
+            var paths = new List<string>();
+            foreach (string arg in args)
             {
-                Console.Error.WriteLine("Usage: SuperMetroidRebirthAssets --version | SuperMetroidRebirthAssets <rom> <assets folder>");
+                if (!arg.StartsWith(ScaleArgument, StringComparison.Ordinal))
+                {
+                    paths.Add(arg);
+                    continue;
+                }
+
+                if (!int.TryParse(arg.AsSpan(ScaleArgument.Length), out detailScale)
+                    || detailScale < 1 || detailScale > AssetExtraction.Engine.RebirthAssets.MostDetailScale)
+                {
+                    Console.Error.WriteLine($"{arg} is no scale: give a whole number from 1 to {AssetExtraction.Engine.RebirthAssets.MostDetailScale}.");
+                    return 2;
+                }
+            }
+
+            if (paths.Count != 2)
+            {
+                Console.Error.WriteLine("Usage: SuperMetroidRebirthAssets --version | SuperMetroidRebirthAssets [--scale=N] <rom> <assets folder>");
                 return 2;
             }
 
             new Thread(EndWhenTheGameGoes) { IsBackground = true, Name = "Game watch" }.Start();
-            AssetExtraction.Engine.RebirthAssets.Make(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), new Reports(), refuseCopies: false);
+            AssetExtraction.Engine.RebirthAssets.Make(Path.GetFullPath(paths[0]), Path.GetFullPath(paths[1]), new Reports(), refuseCopies: false, detailScale);
             return 0;
         }
         catch (Exception exception)

@@ -423,7 +423,7 @@ public partial class ActorVisual : Node2D, Ui.IRecoloured
             for (int row = 0; row < count; row++)
             {
                 if (rows[row] is { } source)
-                    on.DrawTextureRectRegion(texture, Across(top + row, 1), new Rect2(0, source, size.X, 1));
+                    on.DrawTextureRectRegion(texture, Across(top + row, 1), new Rect2(0, source, size.X, 1), clipUV: ContentLibrary.ClipsRegion(texture));
             }
 
             return;

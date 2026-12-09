@@ -23,8 +23,15 @@ public static partial class RebirthAssets
     /// Whether the making fails on a picture drawn twice, with an error naming both (#1635, #4749): true where the
     /// extractor is worked on, false in the games, which make their assets on the player's machine and are spared the cost.
     /// </param>
-    public static void Make(string rom, string assets, IProgress<RebirthAssetsProgress> progress, bool refuseCopies)
+    /// <param name="detailScale">
+    /// How many times larger the high-detail copy of each picture is made, in the folder <c>hd</c> of the assets, for
+    /// drawing over at the window's resolution (<see cref="DefaultDetailScale"/>); 1 for none. Only how the pictures look
+    /// can change: everything the game plays by stays in the cartridge's pixels.
+    /// </param>
+    public static void Make(string rom, string assets, IProgress<RebirthAssetsProgress> progress, bool refuseCopies, int detailScale = DefaultDetailScale)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(detailScale, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(detailScale, MostDetailScale);
         ArgumentException.ThrowIfNullOrWhiteSpace(rom);
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
         ArgumentNullException.ThrowIfNull(progress);
@@ -34,7 +41,7 @@ public static partial class RebirthAssets
         var tally = new Tally(progress);
         try
         {
-            EngineAssetWriter.Write(rom, making, tally, tally.Wrote, refuseCopies);
+            EngineAssetWriter.Write(rom, making, tally, tally.Wrote, refuseCopies, detailScale);
             Remove(assets);
             Directory.Move(making, assets);
         }
@@ -43,6 +50,16 @@ public static partial class RebirthAssets
             Remove(making);
         }
     }
+
+    /// <summary>
+    /// How many times larger the high-detail copy of each picture is made where the making names no scale: six, so that a
+    /// picture drawn at the game's 256 by 224 meets a 1536 by 1344 window pixel for pixel, and an artist has six pixels
+    /// each way for every one of the cartridge's.
+    /// </summary>
+    public const int DefaultDetailScale = 6;
+
+    /// <summary>The largest scale the high-detail copies may be made at.</summary>
+    public const int MostDetailScale = 16;
 
     /// <summary>
     /// What tells the assets one extractor makes from another's (#4566): the identity of this code and of the shared

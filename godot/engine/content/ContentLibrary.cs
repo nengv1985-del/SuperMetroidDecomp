@@ -12,7 +12,7 @@ namespace Engine.Content;
 /// (<see cref="PictureNames"/>, <see cref="PictureTurn"/>, #4749). A folder of replacements may be laid over the tree
 /// (<see cref="ReplaceFrom"/>): a file in it is read in place of the tree's file or picture of the same name.
 /// </summary>
-public sealed class ContentLibrary
+public sealed partial class ContentLibrary
 {
     /// <summary>
     /// The argument that has the running program read its assets from another folder, the folder after it, in place of
@@ -102,6 +102,9 @@ public sealed class ContentLibrary
 
         /// <summary>The folder of replacements laid over the tree, as an absolute path; null while none is (<see cref="ReplaceFrom"/>).</summary>
         public string? Replacements { get; set; }
+
+        /// <summary>How many times larger the tree's high-detail copies are, once read (<see cref="DetailScale"/>).</summary>
+        public int? DetailScale { get; set; }
     }
 
     /// <summary>
@@ -301,7 +304,7 @@ public sealed class ContentLibrary
         // gives no shine.
         Texture2D texture = new CanvasTexture
         {
-            DiffuseTexture = ImageTexture.CreateFromImage(read.Picture),
+            DiffuseTexture = DiffuseOf(read),
             NormalTexture = ImageTexture.CreateFromImage(read.Surface),
             SpecularTexture = read.Regions is { } regions ? ImageTexture.CreateFromImage(regions) : null,
             SpecularColor = Colors.Black,
@@ -359,6 +362,7 @@ public sealed class ContentLibrary
             return known;
         PictureSurfaces read = ReadSurfaces(path);
         read.Picture.Convert(Image.Format.Rgba8);
+        read.Detail?.Convert(Image.Format.Rgba8);
         return _textures.Tiles[key] = read;
     }
 
@@ -378,7 +382,7 @@ public sealed class ContentLibrary
 
         // Every picture carries a map of how its surface faces, worked out from its own shape and shading, so that a
         // light falling on it picks out its edges and bevels (the experiment of #3999).
-        return new PictureSurfaces(image, SurfaceOf(image), regionImage);
+        return new PictureSurfaces(image, SurfaceOf(image), regionImage, ReadDetail(path, image));
     }
 
     /// <summary>
@@ -396,8 +400,12 @@ public sealed class ContentLibrary
         return regions;
     }
 
-    /// <summary>A picture as images: the picture, the map of how its surface faces, and its map of regions or none.</summary>
-    public sealed record PictureSurfaces(Image Picture, Image Surface, Image? Regions);
+    /// <summary>
+    /// A picture as images: the picture, the map of how its surface faces, its map of regions or none, and its
+    /// high-detail copy or none (<see cref="DetailFolder"/>): the picture drawn a whole number of times larger, which is
+    /// drawn in its place at its size.
+    /// </summary>
+    public sealed record PictureSurfaces(Image Picture, Image Surface, Image? Regions, Image? Detail = null);
 
     /// <summary>
     /// The picture at <paramref name="path"/>, read as a plain image with nothing beside it, four bytes a pixel: for a

@@ -89,7 +89,7 @@ public partial class FallingSpores : OverlayEffect
         Picture[] pictures = [.. frames.Select(frame =>
         {
             Texture2D own = frame is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : frame;
-            Image image = own.GetImage();
+            Image image = ContentLibrary.ImageOf(own);
             if (image.IsCompressed())
                 image.Decompress();
             image.Convert(Image.Format.Rgba8);

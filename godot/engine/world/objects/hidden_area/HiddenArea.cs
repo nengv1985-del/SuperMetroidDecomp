@@ -1,3 +1,4 @@
+using Engine.Content;
 using Engine.Shared;
 using Godot;
 
@@ -142,7 +143,7 @@ public partial class HiddenArea : RoomObject
                 {
                     Rect2I shown = new Rect2I(left, top, part.Size.X, part.Size.Y).Intersection(hidden);
                     var from = new Rect2I(part.Position + shown.Position - new Vector2I(left, top), shown.Size);
-                    DrawTextureRectRegion(picture, shown, from, shade);
+                    DrawTextureRectRegion(picture, shown, from, shade, clipUV: ContentLibrary.ClipsRegion(picture));
                 }
             }
         }
@@ -171,7 +172,8 @@ public partial class HiddenArea : RoomObject
                         continue;
                     Rect2I shown = new Rect2I(column * size, row * size, size, size).Intersection(hidden);
                     var part = new Rect2I(shown.Position - new Vector2I(column * size, row * size), shown.Size);
-                    DrawTextureRectRegion(Room.Content.LoadTexture(picture), shown, part, shade);
+                    Texture2D texture = Room.Content.LoadTexture(picture);
+                    DrawTextureRectRegion(texture, shown, part, shade, clipUV: ContentLibrary.ClipsRegion(texture));
                 }
             }
         }

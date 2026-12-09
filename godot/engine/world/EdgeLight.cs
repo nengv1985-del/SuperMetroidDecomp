@@ -63,8 +63,9 @@ public partial class EdgeLight : Node2D
             if (catches == vec3(0.0)) {
                 discard;
             }
-            // Where the picture this pixel is of lies in the texture, in its pixels.
-            vec2 size = vec2(textureSize(TEXTURE, 0));
+            // Where the picture this pixel is of lies in the texture, in its pixels: in the pixels of the picture it draws,
+            // which a texture drawn from a high-detail copy says it is (ContentLibrary.DetailScale), not the copy's.
+            vec2 size = 1.0 / TEXTURE_PIXEL_SIZE;
             vec2 low = vec2(0.0);
             vec2 high = size;
             if (cell > 0.0) {

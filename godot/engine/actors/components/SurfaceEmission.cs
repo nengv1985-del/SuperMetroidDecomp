@@ -341,9 +341,9 @@ public partial class SurfaceEmission : Node2D
     {
         if (Followed.TryGetValue(map, out (Color, int)[]? known))
             return known;
-        Image image = (map is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : map).GetImage();
+        Image image = ContentLibrary.ImageOf(map);
         image.Convert(Image.Format.Rgba8);
-        Image? regionImage = regions?.GetImage();
+        Image? regionImage = regions is null ? null : ContentLibrary.ImageOf(regions);
         regionImage?.Convert(Image.Format.Rgba8);
         // Read whole, each pixel's bytes, not a pixel at a time across to Godot: a region is its map's red counted down
         // from 255.
@@ -639,7 +639,7 @@ public partial class SurfaceEmission : Node2D
             return known;
         static int Drawn(Texture2D texture)
         {
-            Image image = (texture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : texture).GetImage();
+            Image image = ContentLibrary.ImageOf(texture);
             if (image.IsCompressed())
                 image.Decompress();
             image.Convert(Image.Format.Rgba8);

@@ -15,6 +15,12 @@ namespace Engine.World;
 /// Each picture lies in a cell of its own, with a border of one pixel of its own edge pixels around it, so that a
 /// tile drawn at a place between pixels never reads its neighbour's. Whatever reads past a picture's edge on purpose
 /// finds where its cell lies (<see cref="Cell"/>, <see cref="Inset"/>) rather than reading the border.
+/// <para>
+/// Where the assets have high-detail copies of their pictures (<see cref="ContentLibrary.DetailScale"/>), each page's
+/// pictures are drawn from a second image that many times larger, which its texture draws in place of the page at the
+/// page's size: every region, cell and inset stays in the pictures' own pixels. A tile with no copy of its own is
+/// enlarged as it is, and a copy of another scale is enlarged or reduced to the page's.
+/// </para>
 /// </remarks>
 public sealed class TileAtlas
 {
@@ -27,6 +33,7 @@ public sealed class TileAtlas
     private readonly ContentLibrary _content;
     private readonly int _pictureSize;
     private readonly int _cellsAcross;
+    private readonly int _detail;
     private readonly List<Page> _pages = [];
     private readonly Dictionary<string, (Page Page, Rect2 Region)> _placed = new(StringComparer.Ordinal);
     private bool _sending;
@@ -38,6 +45,7 @@ public sealed class TileAtlas
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pictureSize);
         _content = content;
         _pictureSize = pictureSize;
+        _detail = content.DetailScale;
         Cell = pictureSize + 2 * Inset;
         _cellsAcross = PageSize / Cell;
         if (_cellsAcross == 0)
@@ -61,14 +69,16 @@ public sealed class TileAtlas
             throw new ContentException(path, $"is {surfaces.Picture.GetWidth()} by {surfaces.Picture.GetHeight()}, not a tile's {_pictureSize} square.");
 
         if (_pages.Count == 0 || _pages[^1].Used == _cellsAcross * _cellsAcross)
-            _pages.Add(new Page());
+            _pages.Add(new Page(_detail));
         Page page = _pages[^1];
         int cell = page.Used++;
         var at = new Vector2I(cell % _cellsAcross * Cell, cell / _cellsAcross * Cell);
-        Put(page.Picture, surfaces.Picture, at);
-        Put(page.Surface, surfaces.Surface, at);
+        Put(page.Picture, surfaces.Picture, at, _pictureSize, Inset);
+        Put(page.Surface, surfaces.Surface, at, _pictureSize, Inset);
         if (surfaces.Regions is { } regions)
-            Put(page.Regions, regions, at);
+            Put(page.Regions, regions, at, _pictureSize, Inset);
+        if (page.Detail is { } detail)
+            Put(detail, DetailOf(surfaces), at * _detail, _pictureSize * _detail, Inset * _detail);
         page.Changed = true;
         Send();
 
@@ -86,23 +96,42 @@ public sealed class TileAtlas
     }
 
     /// <summary>
-    /// Puts <paramref name="picture"/>, four bytes a pixel as every picture of a tile is read
-    /// (<see cref="ContentLibrary.TileSurfaces"/>), on <paramref name="page"/> at <paramref name="at"/>, its cell's border
-    /// its own edge pixels.
+    /// The picture of <paramref name="surfaces"/> as the detail page draws it, <see cref="_detail"/> times its size: its
+    /// high-detail copy, or the picture, made that size by nearest neighbour where it is not.
     /// </summary>
-    private void Put(Image page, Image picture, Vector2I at)
+    private Image DetailOf(ContentLibrary.PictureSurfaces surfaces)
     {
-        int size = _pictureSize, last = size - 1;
-        var inside = new Vector2I(at.X + Inset, at.Y + Inset);
+        int size = _pictureSize * _detail;
+        Image source = surfaces.Detail ?? surfaces.Picture;
+        if (source.GetWidth() == size && source.GetHeight() == size)
+            return source;
+        var made = (Image)source.Duplicate();
+        made.Resize(size, size, Image.Interpolation.Nearest);
+        return made;
+    }
+
+    /// <summary>
+    /// Puts <paramref name="picture"/>, <paramref name="size"/> pixels square and four bytes a pixel as every picture of
+    /// a tile is read (<see cref="ContentLibrary.TileSurfaces"/>), on <paramref name="page"/> at <paramref name="at"/>,
+    /// its cell's border, <paramref name="inset"/> pixels deep, its own edge pixels.
+    /// </summary>
+    private static void Put(Image page, Image picture, Vector2I at, int size, int inset)
+    {
+        int last = size - 1;
+        var inside = new Vector2I(at.X + inset, at.Y + inset);
         page.BlitRect(picture, new Rect2I(0, 0, size, size), inside);
-        page.BlitRect(picture, new Rect2I(0, 0, size, 1), new Vector2I(inside.X, at.Y));
-        page.BlitRect(picture, new Rect2I(0, last, size, 1), new Vector2I(inside.X, inside.Y + size));
-        page.BlitRect(picture, new Rect2I(0, 0, 1, size), new Vector2I(at.X, inside.Y));
-        page.BlitRect(picture, new Rect2I(last, 0, 1, size), new Vector2I(inside.X + size, inside.Y));
-        page.SetPixel(at.X, at.Y, picture.GetPixel(0, 0));
-        page.SetPixel(inside.X + size, at.Y, picture.GetPixel(last, 0));
-        page.SetPixel(at.X, inside.Y + size, picture.GetPixel(0, last));
-        page.SetPixel(inside.X + size, inside.Y + size, picture.GetPixel(last, last));
+        for (int deep = 0; deep < inset; deep++)
+        {
+            page.BlitRect(picture, new Rect2I(0, 0, size, 1), new Vector2I(inside.X, at.Y + deep));
+            page.BlitRect(picture, new Rect2I(0, last, size, 1), new Vector2I(inside.X, inside.Y + size + deep));
+            page.BlitRect(picture, new Rect2I(0, 0, 1, size), new Vector2I(at.X + deep, inside.Y));
+            page.BlitRect(picture, new Rect2I(last, 0, 1, size), new Vector2I(inside.X + size + deep, inside.Y));
+        }
+
+        page.FillRect(new Rect2I(at.X, at.Y, inset, inset), picture.GetPixel(0, 0));
+        page.FillRect(new Rect2I(inside.X + size, at.Y, inset, inset), picture.GetPixel(last, 0));
+        page.FillRect(new Rect2I(at.X, inside.Y + size, inset, inset), picture.GetPixel(0, last));
+        page.FillRect(new Rect2I(inside.X + size, inside.Y + size, inset, inset), picture.GetPixel(last, last));
     }
 
     /// <summary>Has the pages changed since they were last sent sent to the graphics card before the next frame is drawn, once.</summary>
@@ -124,23 +153,43 @@ public sealed class TileAtlas
             if (!page.Changed)
                 continue;
             page.Changed = false;
-            page.PictureTexture.Update(page.Picture);
+            // A detail page is sent past the texture's own check of its size, which is the page's
+            // (ContentLibrary.DetailScale): the renderer takes the larger image and keeps the size the texture says.
+            if (page.Detail is { } detail)
+                RenderingServer.Texture2DUpdate(page.PictureTexture.GetRid(), detail, 0);
+            else
+                page.PictureTexture.Update(page.Picture);
             page.SurfaceTexture.Update(page.Surface);
             page.RegionsTexture.Update(page.Regions);
         }
     }
 
-    /// <summary>One page: its three images, the textures made of them, and how many of its cells are taken.</summary>
+    /// <summary>
+    /// One page: its three images, its detail image where the pictures have high-detail copies, the textures made of them,
+    /// and how many of its cells are taken.
+    /// </summary>
     private sealed class Page
     {
-        public Page()
+        /// <summary>A page whose pictures are drawn <paramref name="detail"/> times larger than they are (1 for as they are).</summary>
+        public Page(int detail)
         {
             Picture = Image.CreateEmpty(PageSize, PageSize, false, Image.Format.Rgba8);
             Surface = Image.CreateEmpty(PageSize, PageSize, false, Image.Format.Rgba8);
             Regions = Image.CreateEmpty(PageSize, PageSize, false, Image.Format.Rgba8);
             // A picture without a map of regions lies all in the first, which a map shows as white.
             Regions.Fill(Colors.White);
-            PictureTexture = ImageTexture.CreateFromImage(Picture);
+            if (detail > 1)
+            {
+                Detail = Image.CreateEmpty(PageSize * detail, PageSize * detail, false, Image.Format.Rgba8);
+                PictureTexture = ImageTexture.CreateFromImage(Detail);
+                PictureTexture.SetSizeOverride(new Vector2I(PageSize, PageSize));
+                ContentLibrary.MarkDetailed(PictureTexture);
+            }
+            else
+            {
+                PictureTexture = ImageTexture.CreateFromImage(Picture);
+            }
+
             SurfaceTexture = ImageTexture.CreateFromImage(Surface);
             RegionsTexture = ImageTexture.CreateFromImage(Regions);
             Texture = new CanvasTexture
@@ -153,6 +202,9 @@ public sealed class TileAtlas
         }
 
         public Image Picture { get; }
+
+        /// <summary>The pictures drawn larger, which the page's texture draws; null for a page drawn as its pictures are.</summary>
+        public Image? Detail { get; }
 
         public Image Surface { get; }
 

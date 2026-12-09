@@ -152,7 +152,7 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
         Rect2 shown = _roomArea is not null ? to.Intersection(Fills) : to;
         if (shown.Size.X <= 0 || shown.Size.Y <= 0)
             return;
-        on.DrawTextureRectRegion(texture, shown, new Rect2(from.Position + (shown.Position - to.Position), shown.Size));
+        on.DrawTextureRectRegion(texture, shown, new Rect2(from.Position + (shown.Position - to.Position), shown.Size), clipUV: ContentLibrary.ClipsRegion(texture));
     }
 
     /// <summary>Loads the layer's picture.</summary>

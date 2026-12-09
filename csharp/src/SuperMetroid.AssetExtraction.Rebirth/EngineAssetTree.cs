@@ -340,7 +340,7 @@ internal sealed partial class EngineAssetTree : IDisposable
         RgbaPixel[] copy = ArrayPool<RgbaPixel>.Shared.Rent(count);
         pixels.CopyTo(copy);
         GiveStored(path, width, height, grey: false, copy, count, (turnedSize, turned) => RgbaPng.Encode(turnedSize, turned, Buffers),
-            () => ArrayPool<RgbaPixel>.Shared.Return(copy));
+            () => ArrayPool<RgbaPixel>.Shared.Return(copy), _detailScale > 1 ? EncodeDetail : null);
     }
 
     /// <summary>
@@ -352,11 +352,12 @@ internal sealed partial class EngineAssetTree : IDisposable
     /// encoded (<paramref name="encode"/>) from the pixels of whichever name makes that way round the most shown, and
     /// written once every name is given (<see cref="WritePictureNames"/>). A picture no other flips or rotates is kept as
     /// it is drawn. A name given again must show the same. <paramref name="done"/> is called once it is dealt with,
-    /// whatever happened.
+    /// whatever happened. <paramref name="encodeDetail"/>, where given, encodes its high-detail copy
+    /// (<see cref="DetailFolder"/>) beside it, or gives null for none.
     /// </summary>
     private void GiveStored<TPixel>(
         string path, int width, int height, bool grey, TPixel[] pixels, int count, Func<Extent16<ImagePixels>, ReadOnlySpan<TPixel>, byte[]> encode,
-        Action done)
+        Action done, Func<Extent16<ImagePixels>, ReadOnlySpan<TPixel>, byte[]?>? encodeDetail = null)
         where TPixel : unmanaged
     {
         ThrowIfFailed();
@@ -416,7 +417,10 @@ internal sealed partial class EngineAssetTree : IDisposable
                 {
                     // Only the way round this name shows can have become the most shown: it alone has gained a name.
                     if (picture.Show(shown.Turn, path))
-                        picture.Keep(shown.Turn, encode(new Extent16<ImagePixels>(width, height), given));
+                    {
+                        var size = new Extent16<ImagePixels>(width, height);
+                        picture.Keep(shown.Turn, encode(size, given), encodeDetail?.Invoke(size, given));
+                    }
                 }
 
                 named.SetResult(shown);
@@ -466,7 +470,16 @@ internal sealed partial class EngineAssetTree : IDisposable
             lock (_writtenGate)
                 _writings.Add(onDisk.Task);
             Put(PictureFile(id), picture.Encoded, onDisk);
+            if (picture.EncodedDetail is { } detail)
+            {
+                var detailOnDisk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                lock (_writtenGate)
+                    _writings.Add(detailOnDisk.Task);
+                Put(DetailFolder + PictureFile(id), detail, detailOnDisk);
+            }
         }
+
+        WriteDetailScale();
 
         var pictures = new JsonObject();
         foreach ((string name, string id, PictureTurn turn) in shown.OrderBy(each => each.Name, StringComparer.Ordinal))
@@ -667,6 +680,7 @@ internal sealed partial class EngineAssetTree : IDisposable
         private readonly int[] _shown = new int[PictureTurns.All.Length];
         private readonly string?[] _firstNames = new string?[PictureTurns.All.Length];
         private byte[]? _encoded;
+        private byte[]? _encodedDetail;
 
         /// <summary>The whole SHA-256 of its turn that hashes least.</summary>
         internal string Whole { get; } = whole;
@@ -676,6 +690,9 @@ internal sealed partial class EngineAssetTree : IDisposable
 
         /// <summary>Its file's bytes, the way round it is kept.</summary>
         internal byte[] Encoded => _encoded ?? throw new InvalidOperationException("A stored picture is kept no way round before a name shows it.");
+
+        /// <summary>Its high-detail copy's file's bytes, the way round it is kept, or null where it has none (<see cref="DetailFolder"/>).</summary>
+        internal byte[]? EncodedDetail => _encodedDetail;
 
         /// <summary>
         /// Counts the name <paramref name="name"/>, which shows it turned by <paramref name="turn"/>; true where that way
@@ -703,8 +720,12 @@ internal sealed partial class EngineAssetTree : IDisposable
             return true;
         }
 
-        /// <summary>Keeps it the way round <paramref name="turn"/>, its file's bytes <paramref name="encoded"/>.</summary>
-        internal void Keep(PictureTurn turn, byte[] encoded) => (Kept, _encoded) = (turn, encoded);
+        /// <summary>
+        /// Keeps it the way round <paramref name="turn"/>, its file's bytes <paramref name="encoded"/>, and its high-detail
+        /// copy's <paramref name="encodedDetail"/>, or none.
+        /// </summary>
+        internal void Keep(PictureTurn turn, byte[] encoded, byte[]? encodedDetail = null) =>
+            (Kept, _encoded, _encodedDetail) = (turn, encoded, encodedDetail);
     }
 
     /// <summary>A file made and waiting to be put on the disk.</summary>

@@ -197,7 +197,7 @@ public partial class MapView : Node2D
         Area area = Shown().Area;
         Vector2I first = Window.X <= 0 || Window.Y <= 0 ? Vector2I.Zero : Centre - Window / 2;
         Vector2I at = (place - first) * area.TileSize;
-        DrawTextureRectRegion(sheet, new Rect2(at, new Vector2(area.TileSize, area.TileSize)), area.PictureOf(shows), tint);
+        DrawTextureRectRegion(sheet, new Rect2(at, new Vector2(area.TileSize, area.TileSize)), area.PictureOf(shows), tint, clipUV: ContentLibrary.ClipsRegion(sheet));
     }
 
     /// <summary>The area and progress being shown.</summary>

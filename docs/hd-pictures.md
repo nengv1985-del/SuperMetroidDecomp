@@ -1,0 +1,73 @@
+# High-detail (HD) pictures
+
+Rebirth can draw every picture from a high-detail copy, by default **6 times larger**, so artists can draw finer detail
+than the cartridge's pixels allow. Only how things look changes. Hit boxes, collision, movement, timing and every other
+rule of the game stay in the cartridge's own pixels, so the game plays exactly as before.
+
+## Why hit boxes are not scaled
+
+The game logic runs in SNES pixels on a 256×224 screen. The window is drawn at the window's own resolution, so at 6× a
+game pixel covers 6×6 screen pixels. An HD copy is drawn at its picture's normal size, with 6×6 of its own pixels in each
+game pixel. Samus's 16-pixel-wide sprite is still 16 game pixels wide and still lines up with her 16-pixel hit box. It
+now just carries 96 pixels of drawing across it.
+
+Scaling the hit boxes, positions, speeds and rooms 6× as well would look the same on screen. It would also break the
+cartridge accuracy the whole project is built on (recorded movies, physics, enemy behaviour). Nothing needs it.
+
+## Making the HD pictures
+
+The extractor writes the HD copies beside the normal assets:
+
+```
+SuperMetroidRebirthAssets "Super Metroid.smc" godot\assets            # 6x, the default
+SuperMetroidRebirthAssets --scale=4 "Super Metroid.smc" godot\assets  # another scale (1 to 16)
+SuperMetroidRebirthAssets --scale=1 "Super Metroid.smc" godot\assets  # no HD copies, as upstream
+```
+
+The game starts the extractor itself when it finds no assets of its version. That run also makes 6× copies.
+
+Afterwards the assets folder holds:
+
+- `pictures/xx/<id>.png`: the normal 1× pictures, as before.
+- `hd/pictures/xx/<id>.png`: the same pictures, 6× larger, at the same path under `hd/`.
+- `hd/scale.txt`: the scale the copies were made at.
+
+The copies come out enlarged by nearest neighbour, so they look exactly like the originals. They are the canvas: open
+any of them in an image editor and paint over it at full resolution. Keep the size exactly 6× the original (or any
+whole multiple, the same both ways). The game uses an HD copy only if it is a whole number of times its picture's size.
+Otherwise it logs a warning and draws the original.
+
+Maps of regions (`*.regions.png`) are data the game reads pixel by pixel, so they get no HD copy. Pictures so large
+that 6× would pass 16384 pixels (Godot's texture limit) are copied at the largest scale that fits, such as 4× for a
+4096-pixel-wide backdrop.
+
+**Back up your edited `hd` folder.** Each time the extractor runs, the whole assets folder is made again, `hd` with
+it. After a new extraction, copy your edited files back over `hd/`.
+
+Pictures are stored once by content and named by a hash id. Each name the game uses is listed in `pictures.json` with
+its file's id, and with any flip or rotation. One file can therefore serve several things, flipped or rotated, and its
+HD copy is flipped and rotated with it.
+
+## What the game does with them
+
+- Every picture loaded is drawn from its HD copy, if there is one. The texture reports the picture's normal size, so
+  every position, size, region and box the game uses is unchanged.
+- Room tiles are packed into atlas pages. With HD copies, each page is built 6× larger (3072×3072 instead of 512×512)
+  and reports 512×512.
+- Code that reads a picture's pixels to work something out (outline glows, shot shapes, colours for lighting) still
+  reads the normal 1× pixels, so effects behave exactly as before.
+- With no `hd/scale.txt`, nothing changes from upstream.
+
+Memory: a 6× copy has 36 times the pixels. Desktop GPUs handle this easily. On Android, a 6× set may be too heavy for
+older phones.
+
+## Testing
+
+`godot/engine/tests/content/DetailPictureChecks.cs` checks the HD path with the project's own runner:
+
+```
+Godot_v4.7.2-stable_mono --headless --path godot res://engine/tests/test_runner.tscn -- DetailPicture
+```
+
+The `HD build` GitHub workflow (`.github/workflows/hd-build.yml`) builds the Windows game with the HD extractor beside
+it on every push. Download it from the run's artifacts.

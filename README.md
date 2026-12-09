@@ -52,6 +52,7 @@ The goals and rules in full are in [the v1.0.0 manifesto](docs/v1.0.0-manifesto.
 
 All optional, except the map tiles.
 
+- [HD pictures](docs/hd-pictures.md): every picture extracted a second time at 6×, for drawing finer detail over. Hit boxes and gameplay stay in the cartridge's pixels
 - Widescreen
 - Dynamic lighting and shadows
 - 3D effects

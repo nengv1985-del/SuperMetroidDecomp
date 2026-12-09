@@ -537,7 +537,7 @@ public sealed class SpitInDepth
     private static Vector2[] DrawnOf(Texture2D picture)
     {
         Texture2D own = picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture;
-        Image image = own.GetImage();
+        Image image = ContentLibrary.ImageOf(own);
         if (image.IsCompressed())
             image.Decompress();
         image.Convert(Image.Format.Rgba8);
@@ -664,7 +664,7 @@ public sealed class SpitInDepth
         if (Known.TryGetValue(picture, out Colours? known))
             return known;
         Texture2D own = picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture;
-        Image image = own.GetImage();
+        Image image = ContentLibrary.ImageOf(own);
         if (image.IsCompressed())
             image.Decompress();
         image.Convert(Image.Format.Rgba8);

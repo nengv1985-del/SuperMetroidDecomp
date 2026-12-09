@@ -185,7 +185,8 @@ public partial class OverlayEffect : RoomEffect
                 // Each picture is cut at the edges of what it is laid over, which never reaches past the room's area.
                 Rect2 tile = new Rect2(x, y, size.X, size.Y).Intersection(new Rect2(_onDisplay.Left, _onDisplay.Top, _onDisplay.Width, _onDisplay.Height));
                 if (tile.Size.X > 0 && tile.Size.Y > 0)
-                    DrawTextureRectRegion(texture, new Rect2(tile.Position - Position, tile.Size), new Rect2(tile.Position - new Vector2(x, y), tile.Size));
+                    DrawTextureRectRegion(texture, new Rect2(tile.Position - Position, tile.Size), new Rect2(tile.Position - new Vector2(x, y), tile.Size),
+                        clipUV: ContentLibrary.ClipsRegion(texture));
             }
         }
 

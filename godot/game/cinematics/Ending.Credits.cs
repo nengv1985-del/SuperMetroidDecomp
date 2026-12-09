@@ -21,6 +21,8 @@ public partial class Ending
     /// </summary>
     private static readonly StringName GlowsOverUniform = "glowsOver";
     private static readonly StringName PictureUniform = "picture";
+    private static readonly StringName PictureSizeUniform = "pictureSize";
+    private static readonly StringName GlowsOverSizeUniform = "glowsOverSize";
     private static readonly StringName ReachUniform = "reach";
     private static readonly StringName ScrollUniform = "scroll";
     private static readonly StringName TurnUniform = "turn";
@@ -30,6 +32,10 @@ public partial class Ending
         render_mode blend_add;
         uniform sampler2D picture : repeat_enable, filter_nearest;
         uniform sampler2D glowsOver : filter_nearest;
+        // The sizes of the pictures in their own pixels, which a texture drawn from a high-detail copy says it is
+        // (ContentLibrary.DetailScale), and textureSize would give as the copy's.
+        uniform vec2 pictureSize = vec2(1.0);
+        uniform vec2 glowsOverSize = vec2(1.0);
         uniform float reach = 0.0;
         uniform float turn = 0.0;
         uniform float period = 128.0;
@@ -39,12 +45,12 @@ public partial class Ending
             place = VERTEX;
         }
         void fragment() {
-            vec2 size = vec2(textureSize(picture, 0));
+            vec2 size = pictureSize;
             float line = floor(place.y);
             float across = floor(place.x) + reach * sin(6.2831853 * (line / period + turn));
             vec4 added = texture(picture, vec2(across, line + scroll) / size);
             // It is added only where the backdrop under it is drawn.
-            float over = texelFetch(glowsOver, ivec2(place), 0).a;
+            float over = texture(glowsOver, (floor(place) + 0.5) / glowsOverSize).a;
             COLOR = vec4(added.rgb * over, added.a);
         }
         """;
@@ -198,8 +204,12 @@ public partial class Ending
         };
         picture.AddChild(_waitingBackdrop);
         var wave = new ShaderMaterial { Shader = new Shader { Code = WaveCode } };
-        wave.SetShaderParameter(PictureUniform, Session.Content.LoadPicture(Data().Text("wavy_samus")));
-        wave.SetShaderParameter(GlowsOverUniform, Session.Content.LoadPicture(Data().Text("waiting_backdrop")));
+        Texture2D wavy = Session.Content.LoadPicture(Data().Text("wavy_samus"));
+        Texture2D glowsOver = Session.Content.LoadPicture(Data().Text("waiting_backdrop"));
+        wave.SetShaderParameter(PictureUniform, wavy);
+        wave.SetShaderParameter(PictureSizeUniform, wavy.GetSize());
+        wave.SetShaderParameter(GlowsOverUniform, glowsOver);
+        wave.SetShaderParameter(GlowsOverSizeUniform, glowsOver.GetSize());
         _wavySamus = new ColorRect { Name = "WavySamus", Size = new Vector2(256, 224), Visible = false, Material = wave };
         picture.AddChild(_wavySamus);
         _panel = new Sprite2D { Name = "Panel", Centered = false, Visible = false };

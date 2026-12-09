@@ -1,3 +1,4 @@
+using Engine.Content;
 using Engine.Actors.Components;
 using Godot;
 
@@ -69,6 +70,7 @@ public partial class WidePicture : Sprite2D
         var other = new Rect2(left ? size.X - strip : 0, 0, strip, size.Y);
         var own = new Rect2(left ? 0 : size.X - strip, 0, strip, size.Y);
         for (int i = 0; i * strip < size.X; i++)
-            DrawTextureRectRegion(texture, new Rect2(left ? -(i + 1) * strip : size.X + i * strip, 0, strip, size.Y), i % 2 == 0 ? other : own);
+            DrawTextureRectRegion(texture, new Rect2(left ? -(i + 1) * strip : size.X + i * strip, 0, strip, size.Y), i % 2 == 0 ? other : own,
+                clipUV: ContentLibrary.ClipsRegion(texture));
     }
 }

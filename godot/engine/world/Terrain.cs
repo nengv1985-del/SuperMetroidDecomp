@@ -937,7 +937,7 @@ public partial class Terrain : Node2D, ITerrainShape, Ui.IRecoloured
                 }
 
                 (Texture2D page, Rect2 region) = _atlas.Get(picture);
-                on.DrawTextureRectRegion(page, at, region);
+                on.DrawTextureRectRegion(page, at, region, clipUV: ContentLibrary.ClipsRegion(page));
             }
         }
     }
@@ -2045,7 +2045,7 @@ public partial class Terrain : Node2D, ITerrainShape, Ui.IRecoloured
                 if (picture.Length == 0)
                     continue;
                 (Texture2D page, Rect2 region) = _atlas.Get(picture);
-                on.DrawTextureRectRegion(page, new Rect2(column * size, row * size, size, size), region);
+                on.DrawTextureRectRegion(page, new Rect2(column * size, row * size, size, size), region, clipUV: ContentLibrary.ClipsRegion(page));
             }
         }
     }
@@ -2094,7 +2094,7 @@ public partial class Terrain : Node2D, ITerrainShape, Ui.IRecoloured
                 if (picture.Length == 0 || _content.FrontOf(picture) is not { } part)
                     continue;
                 (Texture2D page, Rect2 region) = _atlas.Get(part);
-                front.DrawTextureRectRegion(page, new Rect2(column * size, row * size, size, size), region);
+                front.DrawTextureRectRegion(page, new Rect2(column * size, row * size, size, size), region, clipUV: ContentLibrary.ClipsRegion(page));
             }
         }
     }

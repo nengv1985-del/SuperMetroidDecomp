@@ -1,3 +1,4 @@
+using Engine.Content;
 using Engine.Shared;
 using Engine.World;
 using Godot;
@@ -191,7 +192,7 @@ public partial class RealWater : Node2D, IPlaced
     private static Color OwnColour(Texture2D picture)
     {
         Texture2D own = picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture;
-        Image image = own.GetImage();
+        Image image = ContentLibrary.ImageOf(own);
         if (image.IsCompressed())
             image.Decompress();
         image.Convert(Image.Format.Rgba8);

@@ -1,3 +1,4 @@
+using Engine.Content;
 using Godot;
 
 namespace Engine.Ui;
@@ -103,7 +104,7 @@ public partial class PixelText : Control
                 if (font.RegionOf(line[column]) is not { } region)
                     continue;
                 var at = new Rect2(left + column * font.Cell.X, row * font.LineHeight, font.Cell.X, font.Cell.Y);
-                DrawTextureRectRegion(font.Picture, at, region);
+                DrawTextureRectRegion(font.Picture, at, region, clipUV: ContentLibrary.ClipsRegion(font.Picture));
             }
 
             // The line feed that ended the line is a character too.

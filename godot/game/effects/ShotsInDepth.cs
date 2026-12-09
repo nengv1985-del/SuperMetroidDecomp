@@ -699,7 +699,7 @@ public partial class ShotsInDepth : Node2D
         if (HalfWidths.TryGetValue(picture, out float known))
             return known;
         Texture2D own = picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture;
-        Image image = own.GetImage();
+        Image image = ContentLibrary.ImageOf(own);
         if (image.IsCompressed())
             image.Decompress();
         image.Convert(Image.Format.Rgba8);
@@ -740,7 +740,7 @@ public partial class ShotsInDepth : Node2D
         if (Coloured.TryGetValue(picture, out Color known))
             return known;
         Texture2D own = picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture;
-        Image image = own.GetImage();
+        Image image = ContentLibrary.ImageOf(own);
         if (image.IsCompressed())
             image.Decompress();
         image.Convert(Image.Format.Rgba8);
@@ -775,7 +775,7 @@ public partial class ShotsInDepth : Node2D
         if (Solids.TryGetValue(path, out Made? known))
             return known;
         Texture2D own = picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture;
-        Image image = own.GetImage();
+        Image image = ContentLibrary.ImageOf(own);
         if (image.IsCompressed())
             image.Decompress();
         image.Convert(Image.Format.Rgba8);

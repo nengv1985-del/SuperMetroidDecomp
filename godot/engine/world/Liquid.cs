@@ -369,7 +369,8 @@ public partial class Liquid : Node2D, IPlaced, ITriggerTarget
         {
             Rect2 tile = new Rect2(at, picture.GetSize()).Intersection(new Rect2(_view.Left, _view.Top, _view.Width, _view.Height));
             if (tile.Size.X > 0 && tile.Size.Y > 0)
-                DrawTextureRectRegion(picture, new Rect2(tile.Position - Position, tile.Size), new Rect2(tile.Position - at, tile.Size));
+                DrawTextureRectRegion(picture, new Rect2(tile.Position - Position, tile.Size), new Rect2(tile.Position - at, tile.Size),
+                    clipUV: ContentLibrary.ClipsRegion(picture));
         }
 
         int FirstTile(int left, int width)

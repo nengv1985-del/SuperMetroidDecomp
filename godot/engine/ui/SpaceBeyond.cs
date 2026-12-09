@@ -1,3 +1,4 @@
+using Engine.Content;
 using Engine.Core;
 using Godot;
 
@@ -84,7 +85,8 @@ public partial class SpaceBeyond : Node2D
             {
                 float tileY = top + j * size.Y;
                 float y0 = Math.Max(tileY, display.Position.Y), y1 = Math.Min(tileY + size.Y, display.End.Y);
-                DrawTextureRectRegion(picture, new Rect2(x0, y0, x1 - x0, y1 - y0), new Rect2(x0 - tileX, y0 - tileY, x1 - x0, y1 - y0));
+                DrawTextureRectRegion(picture, new Rect2(x0, y0, x1 - x0, y1 - y0), new Rect2(x0 - tileX, y0 - tileY, x1 - x0, y1 - y0),
+                    clipUV: ContentLibrary.ClipsRegion(picture));
             }
         }
     }

@@ -1,0 +1,86 @@
+name: HD build
+
+# Builds Rebirth for Windows with the high-detail asset extractor beside it, and the extractor alone for Linux, on every
+# push and by hand. Needs no secrets: it signs nothing and publishes nothing; the builds are left on the run as
+# artifacts. The extractor makes every picture's high-detail copy 6 times larger by default (--scale=N to change it).
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hd-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rebirth-hd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GODOT_RELEASE: 4.7.2-stable
+      GODOT_TEMPLATES: 4.7.2.stable.mono
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '10.0.401'
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/godot-download
+          key: godot-${{ env.GODOT_RELEASE }}-mono-linux-and-templates
+      - name: Fetch the Godot editor and its export templates
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot-download && cd ~/godot-download
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}"
+          editor="Godot_v${GODOT_RELEASE}_mono_linux_x86_64.zip"
+          templates="Godot_v${GODOT_RELEASE}_mono_export_templates.tpz"
+          for file in "$editor" "$templates" SHA512-SUMS.txt; do
+            [ -f "$file" ] || curl --fail --silent --show-error --location --output "$file" "$base/$file"
+          done
+          grep -F -e "  $editor" -e "  $templates" SHA512-SUMS.txt > wanted.txt
+          [ "$(wc -l < wanted.txt)" = 2 ]
+          sha512sum --check wanted.txt
+          unzip -q "$editor" -d "$RUNNER_TEMP/godot"
+          unzip -q "$templates" -d "$RUNNER_TEMP/templates"
+          mkdir -p ~/.local/share/godot/export_templates
+          mv "$RUNNER_TEMP/templates/templates" ~/.local/share/godot/export_templates/"$GODOT_TEMPLATES"
+          godot="$(find "$RUNNER_TEMP/godot" -type f -name 'Godot_v*_mono_linux.x86_64')"
+          [ -x "$godot" ]
+          echo "GODOT=$godot" >> "$GITHUB_ENV"
+      - name: Build the asset extractor
+        run: dotnet build csharp/src/SuperMetroid.RebirthAssets -c Release --nologo
+      - name: Build the game and import the project
+        run: |
+          set -euo pipefail
+          dotnet build godot/Engine.csproj --configuration Debug --nologo
+          "$GODOT" --headless --path godot --import
+      - name: Export Rebirth for Windows with the HD extractor
+        run: |
+          set -euo pipefail
+          mkdir -p out/rebirth-hd-windows
+          "$GODOT" --headless --path godot --export-release "Windows Desktop" "$PWD/out/rebirth-hd-windows/SuperMetroidRebirth.exe"
+          [ -s out/rebirth-hd-windows/SuperMetroidRebirth.exe ]
+          dotnet publish csharp/src/SuperMetroid.RebirthAssets -c Release -r win-x64 --self-contained true \
+            -p:PublishSingleFile=true -o out/rebirth-assets-tool
+          cp out/rebirth-assets-tool/SuperMetroidRebirthAssets.exe out/rebirth-hd-windows/
+          cp godot/REBIRTH-SETUP.md godot/CREDITS.md docs/hd-pictures.md out/rebirth-hd-windows/
+      - name: Publish the HD extractor for Linux
+        run: |
+          set -euo pipefail
+          dotnet publish csharp/src/SuperMetroid.RebirthAssets -c Release -r linux-x64 --self-contained true \
+            -p:PublishSingleFile=true -o out/rebirth-hd-extractor-linux
+          cp docs/hd-pictures.md out/rebirth-hd-extractor-linux/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rebirth-hd-windows
+          path: out/rebirth-hd-windows
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rebirth-hd-extractor-linux
+          path: out/rebirth-hd-extractor-linux
+          if-no-files-found: error
