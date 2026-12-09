@@ -1,3 +1,4 @@
+using Engine.Content;
 using System.Collections.Generic;
 using Engine.Actors;
 using Engine.Actors.Components;
@@ -73,7 +74,7 @@ public sealed class StepBubbles
     {
         if (_toes.TryGetValue((picture, right), out Vector2I known))
             return known;
-        Image image = (picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture).GetImage();
+        Image image = ContentLibrary.ImageOf(picture);
         if (image.IsCompressed())
             image.Decompress();
         for (int y = image.GetHeight() - 1; y >= 0; y--)

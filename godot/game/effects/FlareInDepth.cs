@@ -472,7 +472,7 @@ public sealed class FlareInDepth
         if (Known.TryGetValue(picture, out Colours? known))
             return known;
         Texture2D own = picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture;
-        Image image = own.GetImage();
+        Image image = ContentLibrary.ImageOf(own);
         if (image.IsCompressed())
             image.Decompress();
         image.Convert(Image.Format.Rgba8);

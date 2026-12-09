@@ -44,7 +44,7 @@ public partial class VarBeamLook : Node
     /// <summary>Every colour <paramref name="shown"/> has, swapped for white if it is a highlight and for black if not.</summary>
     private static IReadOnlyList<ColourSwap> SwapsOf(Texture2D shown)
     {
-        Image image = (shown is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : shown).GetImage();
+        Image image = ContentLibrary.ImageOf(shown);
         var colours = new HashSet<Color>();
         for (int y = 0; y < image.GetHeight(); y++)
         {

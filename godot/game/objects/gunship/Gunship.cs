@@ -289,7 +289,7 @@ public partial class Gunship : RoomObject, ITriggerTarget
     {
         if (BandFans.TryGetValue(map, out ImageTexture? made))
             return made;
-        Image image = map.GetImage();
+        Image image = ContentLibrary.ImageOf(map);
         image.Convert(Image.Format.Rgba8);
         int mapWidth = image.GetWidth(), mapHeight = image.GetHeight();
         byte[] mapPixels = image.GetData();

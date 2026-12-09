@@ -220,9 +220,9 @@ public partial class FaceBlock : Enemy, Engine.World.ISetInRock
             return made;
         if (picture is not CanvasTexture { DiffuseTexture: { } diffuse } canvas)
             throw new InvalidOperationException($"The face block's picture has no colours of its own to find its glow in.");
-        Image image = diffuse.GetImage();
+        Image image = ContentLibrary.ImageOf(diffuse);
         image.Convert(Image.Format.Rgba8);
-        Image? regions = canvas.SpecularTexture?.GetImage();
+        Image? regions = canvas.SpecularTexture is { } specular ? ContentLibrary.ImageOf(specular) : null;
         regions?.Convert(Image.Format.Rgba8);
         ColourSwap[] swaps = [.. _glowLevels.SelectMany(each => each.On(visual))];
         int width = image.GetWidth(), height = image.GetHeight();

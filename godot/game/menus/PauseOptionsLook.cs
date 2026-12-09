@@ -236,7 +236,7 @@ public sealed class PauseOptionsLook : IOptionsLook
         Texture2D selector = Picture("selector");
         _selector = new NinePatchRect
         {
-            Name = "Selector", Texture = selector, RegionRect = selector.GetImage().GetUsedRect(),
+            Name = "Selector", Texture = selector, RegionRect = ContentLibrary.ImageOf(selector).GetUsedRect(),
             PatchMarginLeft = Cell, PatchMarginTop = 1, PatchMarginRight = 1, PatchMarginBottom = 1,
             TextureFilter = CanvasItem.TextureFilterEnum.Nearest, MouseFilter = Control.MouseFilterEnum.Ignore,
         };

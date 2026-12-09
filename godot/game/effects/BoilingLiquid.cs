@@ -1,3 +1,4 @@
+using Engine.Content;
 using Engine.Actors.Components;
 using Engine.Shared;
 using Engine.World;
@@ -456,7 +457,7 @@ public partial class BoilingLiquid : Node2D, IPlaced
     private static (Color Body, Color Hot) ColoursOf(Texture2D picture)
     {
         Texture2D own = picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture;
-        Image image = own.GetImage();
+        Image image = ContentLibrary.ImageOf(own);
         if (image.IsCompressed())
             image.Decompress();
         image.Convert(Image.Format.Rgba8);

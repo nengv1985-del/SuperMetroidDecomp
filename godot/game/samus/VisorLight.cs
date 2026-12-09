@@ -201,8 +201,9 @@ public partial class VisorLight : Node2D
     {
         if (Visors.TryGetValue(picture, out Vector2? known))
             return known;
-        Texture2D own = picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture;
-        Image image = own.GetImage();
+        // Her picture's own pixels, as the cartridge drew them, not a high-detail copy's (ContentLibrary.ImageOf):
+        // read from a copy six times larger, her visor was found six times as far from her middle.
+        Image image = ContentLibrary.ImageOf(picture);
         if (image.IsCompressed())
             image.Decompress();
         image.Convert(Image.Format.Rgba8);
